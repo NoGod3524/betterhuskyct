@@ -1,5 +1,6 @@
 import {
   Award,
+  BookOpen,
   CalendarDays,
   ChartColumn,
   Check,
@@ -29,6 +30,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/announcements", key: "nav.announcements", Icon: Megaphone },
   { href: "/materials", key: "nav.materials", Icon: FolderOpen },
   { href: "/grades", key: "nav.grades", Icon: Award },
+  { href: "/courses", key: "nav.courses", Icon: BookOpen },
   { href: "/insights", key: "insights.eyebrow", Icon: ChartColumn },
   { href: "/helper", key: "nav.helper", Icon: Puzzle },
 ];

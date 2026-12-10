@@ -173,3 +173,14 @@ test("file listings use metadata and active file types remain available for down
   assert.ok(!view.buttons().some((button) => button.textContent === t("en", "materials.open")));
   await view.unmount();
 });
+
+test("a syllabus link opens its course and takes focus to the syllabus panel", async () => {
+  window.localStorage.clear();
+  window.location.hash = "#course=_203765_1&section=syllabus";
+  const view = await render(await seeded());
+  assert.ok(view.text().includes(t("en", "courses.syllabus")));
+  assert.ok(window.document.activeElement?.textContent?.includes("Syllabus.pdf"));
+  assert.ok(!view.text().includes("Section 4.1 PDF.pdf"));
+  await view.unmount();
+  window.location.hash = "";
+});

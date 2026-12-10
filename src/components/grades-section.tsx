@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ChevronRight, ExternalLink, Trash2 } from "lucide-react";
 
 import { useCalendar } from "@/components/calendar-provider";
+import { useCourseLanding } from "@/components/course-landing";
 import { ListSkeleton } from "@/components/list-skeleton";
 import {
   createGradesReceiver,
@@ -32,6 +33,8 @@ import { createSerialQueue } from "@/lib/serial-queue";
  */
 export function GradesSection({ openStore = openGradesStore }: { openStore?: () => Promise<GradesStore> }) {
   const { locale } = useCalendar();
+  const landing = useCourseLanding();
+  const [selection, setSelection] = useState<{ landing: string | null; id: string | null } | null>(null);
   const [store, setStore] = useState<GradesStore | null>(null);
   const [grades, setGrades] = useState<GradesSnapshot | null>(null);
   const [receive, setReceive] = useState<GradesReceiveState>({ phase: "idle", courses: 0, items: 0 });
@@ -96,10 +99,14 @@ export function GradesSection({ openStore = openGradesStore }: { openStore?: () 
   }, [store, reload, enqueue]);
 
   const courses = useMemo(() => grades?.courses ?? [], [grades]);
+  const requested = selection?.landing === landing ? selection.id : landing;
+  const selectedId = courses.some((course) => course.id === requested) ? requested : null;
+  const shown = selectedId ? courses.filter((course) => course.id === selectedId) : courses;
 
   // What is new or different since the student last looked, by course and item.
   const changes = useMemo(() => new Map(grades?.changes?.map((change) => [gradeChangeKey(change.courseId, change.itemId), change])), [grades]);
-  const changeCount = grades?.changes?.length ?? 0;
+  const shownChanges = selectedId ? grades?.changes?.filter((change) => change.courseId === selectedId) : grades?.changes;
+  const changeCount = shownChanges?.length ?? 0;
 
   async function markSeen() {
     if (!store || !grades) return;
@@ -107,7 +114,7 @@ export function GradesSection({ openStore = openGradesStore }: { openStore?: () 
       const snapshot = await enqueue(async () => {
         const current = await store.get();
         if (!current) return null;
-        const seen = markChangesSeen(current, grades);
+        const seen = markChangesSeen(current, { ...grades, changes: shownChanges });
         if (seen !== current) await store.put(seen);
         return seen;
       });
@@ -183,6 +190,19 @@ export function GradesSection({ openStore = openGradesStore }: { openStore?: () 
         </div>
       ) : (
         <>
+          {courses.length > 1 ? (
+            <label className="mt-4 flex flex-wrap items-center gap-2 text-sm font-semibold text-[var(--muted)]">
+              {t(locale, "nav.courses")}
+              <select value={selectedId ?? ""} onChange={(event) => setSelection({ landing, id: event.target.value || null })}
+                className="min-h-11 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 text-sm text-[var(--ink)]">
+                <option value="">{t(locale, "courses.all")}</option>
+                {courses.map((course) => {
+                  const term = course.term === undefined ? grades?.term : course.term;
+                  return <option key={course.id} value={course.id}>{course.code ?? course.id}{term ? ` · ${term}` : ""}</option>;
+                })}
+              </select>
+            </label>
+          ) : null}
           {changeCount > 0 ? (
             <div
               className="rise-in mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl bg-[var(--c-ecf8f1)] px-4 py-3 text-sm font-semibold text-[var(--c-1d6b43)]"
@@ -204,7 +224,7 @@ export function GradesSection({ openStore = openGradesStore }: { openStore?: () 
           </p>
 
           <div className="mt-4 space-y-3">
-            {courses.map((course) => {
+            {shown.map((course) => {
               const summary = summarizeCourse(course);
               const { counted, other: rest } = gradeRows(course, changes);
               const url = huskyctGradesUrl(course);

@@ -63,6 +63,7 @@ async function render(store: GradesStore | null) {
     [...container.querySelectorAll("button")].find((b) => (b.textContent ?? "").includes(label));
   return {
     text: () => container.textContent ?? "",
+    courseTitles: () => Array.from(container.querySelectorAll("article h3")).map((heading) => heading.textContent),
     click: async (label: string) => {
       const target = button(label);
       assert.ok(target, `no button "${label}"`);
@@ -315,4 +316,17 @@ test("clearing asks first, then empties the page", async () => {
   assert.equal(await store.get(), null);
   assert.ok(view.text().includes(t("en", "grades.emptyTitle")));
   await view.unmount();
+});
+
+test("a course link focuses its gradebook and unknown IDs fall back to the full list", async () => {
+  window.location.hash = "#course=_203765_1";
+  const view = await render(await seeded());
+  assert.deepEqual(view.courseTitles(), ["MATH 1070Q"]);
+  await act(async () => {
+    window.location.hash = "#course=missing";
+    window.dispatchEvent(new window.Event("hashchange"));
+  });
+  assert.deepEqual(view.courseTitles(), ["MATH 1070Q", "ECON 1201"]);
+  await view.unmount();
+  window.location.hash = "";
 });

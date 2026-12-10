@@ -36,6 +36,8 @@ export type CourseLabel = {
   component: CourseComponent | null;
 };
 
+export type TaskCourse = { label: CourseLabel | null; localId: string | null };
+
 /**
  * Every course the user has named, plus the per-task overrides.
  *
@@ -255,7 +257,7 @@ export function courseIdForTask(
   book: CourseBook,
   taskId: string,
 ): string | null | undefined {
-  return book.assignments[taskId];
+  return Object.hasOwn(book.assignments, taskId) ? book.assignments[taskId] : undefined;
 }
 
 export function addCourse(
@@ -375,8 +377,17 @@ export function labelForTask(
   task: CalendarTask,
   feedCourseId: string | null = null,
 ): CourseLabel | null {
-  const picked = book.assignments[task.id];
-  if (picked === null) return null;
+  return resolveTaskCourse(book, task, feedCourseId).label;
+}
+
+export function resolveTaskCourse(
+  book: CourseBook,
+  task: CalendarTask,
+  feedCourseId: string | null = null,
+  catalogueReady = true,
+): TaskCourse {
+  const picked = courseIdForTask(book, task.id);
+  if (picked === null) return { label: null, localId: null };
 
   let course: Course | null = null;
   if (typeof picked === "string") {
@@ -384,31 +395,31 @@ export function labelForTask(
   }
   if (!course) {
     const fromFeed = (task.course ?? "").trim();
-    if (fromFeed) return { code: fromFeed, component: null };
+    if (fromFeed) return { label: { code: fromFeed, component: null }, localId: null };
 
-    const fromCatalogue = courseCodeForTitle(task.title);
+    const fromCatalogue = catalogueReady ? courseCodeForTitle(task.title) : null;
     if (fromCatalogue) {
       return {
-        code: fromCatalogue,
-        // A catalogue match arrives bare; if the user already named this course
-        // with a component, reuse it rather than dropping it.
-        component:
-          task.kind === "class" ? componentForCode(book, fromCatalogue) : null,
+        label: {
+          code: fromCatalogue,
+          component: task.kind === "class" ? componentForCode(book, fromCatalogue) : null,
+        },
+        localId: null,
       };
     }
 
     course =
       book.courses.find((entry) => entry.id === feedCourseId) ?? defaultCourse(book);
   }
-  if (!course) return null;
+  if (!course) return { label: null, localId: null };
 
   const code = normaliseCourseCode(course.code);
-  if (!code) return null;
+  if (!code) return { label: null, localId: null };
 
   // A teaching component describes a class meeting, not an assignment.
   return {
-    code,
-    component: task.kind === "class" ? course.component : null,
+    label: { code, component: task.kind === "class" ? course.component : null },
+    localId: course.id,
   };
 }
 

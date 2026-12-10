@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 
 import { useCalendar } from "@/components/calendar-provider";
+import { useCourseLanding } from "@/components/course-landing";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { t } from "@/lib/i18n";
 import {
@@ -25,6 +26,7 @@ import {
   formatBytes,
   huskyctCourseUrl,
   importMaterialsFolder,
+  isSyllabus,
   materialPreviewType,
   materialsCourseKey,
   parseLinksPage,
@@ -79,11 +81,13 @@ const groupKeyOf = (courseId: string, name: string) => `g:${courseId}:${name}`;
  */
 export function MaterialsSection({ openStore = openMaterialsStore }: { openStore?: () => Promise<MaterialsStore> }) {
   const { locale } = useCalendar();
+  const landing = useCourseLanding();
+  const landingSection = useCourseLanding("section");
   const [store, setStore] = useState<MaterialsStore | null>(null);
   const [index, setIndex] = useState<MaterialsIndex | null>(null);
   const [files, setFiles] = useState<Map<string, MaterialFileDetails>>(new Map());
   const [receive, setReceive] = useState<ReceiveState>({ phase: "idle", expected: 0, stored: 0, failed: 0 });
-  const [courseFilter, setCourseFilter] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ landing: string | null; id: string | null } | null>(null);
   // Read once, on the first render in the browser. Nothing depends on it until
   // the stored courses load, so the server's render (all closed) never differs
   // from the first one here in anything shown.
@@ -98,6 +102,7 @@ export function MaterialsSection({ openStore = openMaterialsStore }: { openStore
   const [enqueue] = useState(createSerialQueue);
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reloadState = useRef({ version: 0 });
+  const syllabusRef = useRef<HTMLDivElement>(null);
 
   function toggle(key: string, legacy = key) {
     setOpen((current) => {
@@ -189,9 +194,14 @@ export function MaterialsSection({ openStore = openMaterialsStore }: { openStore
   }, [store, reload, enqueue]);
 
   const courses = useMemo(() => index?.courses ?? [], [index]);
-  const activeFilter = courses.some((course) => materialsCourseKey(course) === courseFilter) ? courseFilter : null;
+  const requested = selection?.landing === landing ? selection.id : landing;
+  const activeFilter = courses.some((course) => materialsCourseKey(course) === requested) ? requested : null;
   const shown = activeFilter ? courses.filter((course) => materialsCourseKey(course) === activeFilter) : courses;
   const picker = typeof window !== "undefined" ? (window as unknown as { showDirectoryPicker?: Picker }).showDirectoryPicker : undefined;
+
+  useEffect(() => {
+    if (ready && activeFilter === landing && landingSection === "syllabus") syllabusRef.current?.focus();
+  }, [ready, activeFilter, landing, landingSection]);
 
   /** Every course and group on the page, for "Expand all". */
   const everyKey = useMemo(() => {
@@ -274,12 +284,35 @@ export function MaterialsSection({ openStore = openMaterialsStore }: { openStore
     if (!store || !window.confirm(t(locale, "materials.clearConfirm"))) return;
     try {
       await enqueue(() => store.clear());
-      setCourseFilter(null);
+      setSelection({ landing, id: null });
       setNotice(null);
       await reload(store);
     } catch {
       setUnavailable(true);
     }
+  }
+
+  function fileRow(ref: MaterialFileRef) {
+    const file = files.get(ref.key);
+    return (
+      <li key={ref.key} className="flex flex-wrap items-center justify-between gap-2 py-2">
+        <span className="flex min-w-0 items-center gap-2 text-sm text-[var(--c-172b41)]">
+          <FileText size={15} className="shrink-0 text-[var(--c-6b7f94)]" aria-hidden />
+          <span className="truncate">{file?.name ?? ref.title}</span>
+          {file ? <span className="shrink-0 text-xs text-[var(--muted)]">{formatBytes(file.size)}</span> : null}
+        </span>
+        {file ? (
+          <span className="flex shrink-0 gap-1.5">
+            {materialPreviewType(file.name) ? (
+              <SmallButton onClick={() => void openFile(file.key, false)}>{t(locale, "materials.open")}</SmallButton>
+            ) : null}
+            <SmallButton onClick={() => void openFile(file.key, true)} label={t(locale, "materials.download")}>
+              <Download size={14} aria-hidden />
+            </SmallButton>
+          </span>
+        ) : <span className="text-xs text-[var(--muted)]">{t(locale, "materials.missing")}</span>}
+      </li>
+    );
   }
 
   return (
@@ -350,13 +383,14 @@ export function MaterialsSection({ openStore = openMaterialsStore }: { openStore
       ) : (
         <>
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            <Chip active={activeFilter === null} onClick={() => setCourseFilter(null)}>
+            <Chip active={activeFilter === null} onClick={() => setSelection({ landing, id: null })}>
               {t(locale, "materials.allCourses")}
             </Chip>
             {courses.map((course) => {
               const id = materialsCourseKey(course);
-              return <Chip key={id} active={activeFilter === id} onClick={() => setCourseFilter(id)}>
+              return <Chip key={id} active={activeFilter === id} onClick={() => setSelection({ landing, id })}>
                 {course.code ?? course.id}
+                {course.term ? <span className="font-normal opacity-75">{course.term}</span> : null}
                 <span className="opacity-70">{course.files.length}</span>
               </Chip>;
             })}
@@ -380,6 +414,8 @@ export function MaterialsSection({ openStore = openMaterialsStore }: { openStore
               const outline = huskyctCourseUrl(course);
               const videos = course.links.filter((link) => link.kind === "video");
               const links = course.links.filter((link) => link.kind === "link");
+              const syllabusFiles = course.files.filter((file) => isSyllabus(file.title, file.path));
+              const syllabusLinks = course.links.filter((link) => isSyllabus(link.title, link.path));
               const courseKey = courseKeyOf(id);
               const legacyCourseKey = courseKeyOf(course.id);
               // Picking a course with its chip is asking to see it.
@@ -410,34 +446,24 @@ export function MaterialsSection({ openStore = openMaterialsStore }: { openStore
 
                   {courseOpen ? (
                     <div className="rise-in border-t border-[var(--c-eef2f6)] px-5 pb-4">
+                      {syllabusFiles.length || syllabusLinks.length ? (
+                        <div ref={activeFilter === id ? syllabusRef : undefined} tabIndex={-1} className="mt-3 rounded-lg bg-[var(--c-f4f7fb)] p-3">
+                          <h3 className="text-sm font-semibold text-[var(--ink)]">{t(locale, "courses.syllabus")}</h3>
+                          <ul className="divide-y divide-[var(--line)]">
+                            {syllabusFiles.map(fileRow)}
+                            {syllabusLinks.map((link, index) => (
+                              <li key={`${link.url}:${index}`}>
+                                <a href={link.url} target="_blank" rel="noopener noreferrer" className="tap-link inline-flex text-sm text-[var(--link)] hover:underline">{link.title}</a>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null}
                       <FolderView
                         node={folderTree(course.files)}
                         isOpen={(folder) => groupOpen(folder.path.join("/"))}
                         onToggle={(folder) => toggleGroup(folder.path.join("/"))}
-                        renderFile={(ref) => {
-                          const file = files.get(ref.key);
-                          return (
-                            <li key={ref.key} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                              <span className="flex min-w-0 items-center gap-2 text-sm text-[var(--c-172b41)]">
-                                <FileText size={15} className="shrink-0 text-[var(--c-6b7f94)]" aria-hidden />
-                                <span className="truncate">{file?.name ?? ref.title}</span>
-                                {file ? <span className="shrink-0 text-xs text-[var(--muted)]">{formatBytes(file.size)}</span> : null}
-                              </span>
-                              {file ? (
-                                <span className="flex shrink-0 gap-1.5">
-                                  {materialPreviewType(file.name) ? (
-                                    <SmallButton onClick={() => void openFile(file.key, false)}>{t(locale, "materials.open")}</SmallButton>
-                                  ) : null}
-                                  <SmallButton onClick={() => void openFile(file.key, true)} label={t(locale, "materials.download")}>
-                                    <Download size={14} aria-hidden />
-                                  </SmallButton>
-                                </span>
-                              ) : (
-                                <span className="text-xs text-[var(--muted)]">{t(locale, "materials.missing")}</span>
-                              )}
-                            </li>
-                          );
-                        }}
+                        renderFile={fileRow}
                       />
 
                       <LinkGroup

@@ -74,7 +74,7 @@ import {
   clearCourseBook,
   clearTaskCourse,
   courseIdForTask,
-  labelForTask,
+  resolveTaskCourse,
   removeCourse as removeCourseFromBook,
   restoreCourseBook,
   saveCourseBook,
@@ -84,6 +84,7 @@ import {
   type CourseBook,
   type CourseComponent,
   type CourseLabel,
+  type TaskCourse,
 } from "@/lib/courses";
 import { computeInsights, type Insights } from "@/lib/insights";
 import {
@@ -113,6 +114,8 @@ type CalendarContextValue = {
   storageIssue: boolean;
 
   tasks: CalendarTask[];
+  importedTasks: CalendarTask[];
+  importedCompletedIds: ReadonlySet<string>;
   completedIds: Set<string>;
   toggleTaskCompletion: (taskId: string) => void;
   groups: TaskGroup[];
@@ -133,6 +136,7 @@ type CalendarContextValue = {
   followDefaultCourse: (taskId: string) => void;
   courseIdForTask: (taskId: string) => string | null | undefined;
   courseLabelFor: (task: CalendarTask) => CourseLabel | null;
+  taskCourseFor: (task: CalendarTask) => TaskCourse;
   plan: Plan;
 
   insights: Insights;
@@ -613,23 +617,22 @@ export function CalendarProvider({
   useEffect(() => watchClock(() => setNow(new Date()), window), []);
 
   const demoTasks = useMemo(() => createDemoTasks(now), [now]);
-  const tasks = useMemo(
-    () => (isImported ? mergeTasks(subscriptions) : demoTasks),
-    [isImported, subscriptions, demoTasks],
-  );
+  const importedTasks = useMemo(() => mergeTasks(subscriptions), [subscriptions]);
+  const tasks = isImported ? importedTasks : demoTasks;
   const completionSource: CompletionSource = isImported ? "imported" : "demo";
   const completedIds = useMemo(() => (
     completionSource === "imported" ? ticksForTasks(completionSets.imported, subscriptions) : completionSets.demo
   ), [completionSource, completionSets, subscriptions]);
 
   const taskOwners = useMemo(() => taskOwnerIndex(subscriptions), [subscriptions]);
+  const feedCourses = useMemo(() => new Map(subscriptions.map(({ id, courseId }) => [id, courseId])), [subscriptions]);
 
   // The course catalogue is a 62 KB download that only a task with no course of
   // its own (a Blackboard class meeting) can use, so it is fetched when the
   // tasks on screen include one — never for the demo, which names its courses.
   // Labels are read during render, so its arrival is a state change.
   const [catalogueReady, setCatalogueReady] = useState(isCourseCatalogueLoaded);
-  const needsCatalogue = useMemo(() => tasks.some((task) => !(task.course ?? "").trim()), [tasks]);
+  const needsCatalogue = useMemo(() => importedTasks.some((task) => !(task.course ?? "").trim()), [importedTasks]);
   useEffect(() => {
     if (!needsCatalogue || catalogueReady) return;
     let cancelled = false;
@@ -645,6 +648,12 @@ export function CalendarProvider({
       window.removeEventListener("online", load);
     };
   }, [needsCatalogue, catalogueReady]);
+
+  const taskCourseFor = useCallback((task: CalendarTask) => {
+    const owner = taskOwners.get(task.id);
+    const courseId = owner ? feedCourses.get(owner) : null;
+    return resolveTaskCourse(courseBook, task, courseId, catalogueReady);
+  }, [taskOwners, feedCourses, courseBook, catalogueReady]);
 
   function toggleTaskCompletion(taskId: string) {
     const next = new Set(completionRef.current[completionSource]);
@@ -1014,6 +1023,8 @@ export function CalendarProvider({
     ready,
     storageIssue,
     tasks,
+    importedTasks,
+    importedCompletedIds: completionSets.imported,
     completedIds,
     toggleTaskCompletion,
     groups,
@@ -1029,13 +1040,8 @@ export function CalendarProvider({
     setTaskCourse,
     followDefaultCourse,
     courseIdForTask: (taskId: string) => courseIdForTask(courseBook, taskId),
-    courseLabelFor: (task: CalendarTask) => {
-      const ownerId = taskOwners.get(task.id);
-      const feedCourseId = ownerId
-        ? (subscriptions.find((entry) => entry.id === ownerId)?.courseId ?? null)
-        : null;
-      return labelForTask(courseBook, task, feedCourseId);
-    },
+    courseLabelFor: (task) => taskCourseFor(task).label,
+    taskCourseFor,
     plan,
     insights,
     completionPercent,

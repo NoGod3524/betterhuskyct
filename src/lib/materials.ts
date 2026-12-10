@@ -487,6 +487,10 @@ export function materialPreviewType(name: string): string | null {
   return INLINE_TYPES.has(type) ? type : null;
 }
 
+export function isSyllabus(title: string, path: readonly string[] = []): boolean {
+  return [...path, title].some((name) => /\b(?:syllab(?:us|i)|course outline)\b|课程大纲|課程大綱|教学大纲|教學大綱/i.test(name.replace(/[_-]/g, " ")));
+}
+
 /**
  * The folder the helper saved into, read back: `HuskyCT <term>/<course>/<the
  * course's own folders>/<file>`. The student may pick the term folder, or the

@@ -107,6 +107,7 @@ test("More opens a sheet of the other pages, and picking one closes it by changi
   const inSheet = [...dialog.querySelectorAll("a")].map((a) => a.getAttribute("href"));
   assert.deepEqual(inSheet, MORE_NAV.map((item) => item.href));
   assert.ok(bar.text().includes(t("en", "nav.grades")));
+  assert.ok(inSheet.includes("/courses"));
 
   // Following a link changes the route; the sheet was open on the old one.
   await bar.show("/grades");
