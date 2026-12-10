@@ -52,3 +52,5 @@ The install warned about ESLint 9 support and an npm install-script approval for
 | Test strategy | A new browser stack would improve rendering fidelity but grow install and CI costs. The Node runner already covers DOM events, contracts, storage fakes and VM scripts. | Extend the existing harness for reproducible coverage with synthetic fixtures. Keep real-browser production smoke checks separate from Node coverage. |
 
 Each increment will run standalone TypeScript, ESLint, the complete Node suite and the production build before its local commit. Final verification also repeats the time-zone run and records the before/after metrics in `FINAL_REPORT.md`.
+
+The dependency audit of the original lockfile reported 15 affected package entries, including two critical entries. The published fixes warranted a separate priority-one dependency increment. The final report records the lockfile changes and the verification with those versions installed.
