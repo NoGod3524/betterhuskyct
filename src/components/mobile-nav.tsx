@@ -31,6 +31,7 @@ export function MobileNav({
 }) {
   // The route the sheet was opened on. Open means "still on that route".
   const [openedOn, setOpenedOn] = useState<string | null>(null);
+  if (openedOn !== null && openedOn !== pathname) setOpenedOn(null);
   const open = openedOn === pathname;
   const moreButton = useRef<HTMLButtonElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
@@ -122,7 +123,7 @@ export function MobileNav({
             role="dialog"
             aria-modal="true"
             aria-label={t(locale, "nav.moreLabel")}
-            className="rise-in absolute inset-x-0 bottom-0 rounded-t-3xl border-t border-[var(--line)] bg-[var(--surface)] px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 shadow-[0_-12px_40px_rgba(8,31,58,0.18)]"
+            className="rise-in absolute inset-x-0 bottom-0 max-h-[calc(100dvh-1rem)] overflow-y-auto rounded-t-3xl border-t border-[var(--line)] bg-[var(--surface)] px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 shadow-[0_-12px_40px_rgba(8,31,58,0.18)]"
           >
             <ul className="mx-auto max-w-xl space-y-1">
               {more.map(({ href, key, Icon }) => {

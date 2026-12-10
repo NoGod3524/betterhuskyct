@@ -41,6 +41,7 @@ BetterHuskyCT was built at UConn against HuskyCT (Blackboard), which is the awkw
 - **Sync to your phone without a server** — *Sync* packs the calendars, your ticks, your courses and the announcements the helper brought in into one link (about 3,100 characters for a term of 120 deadlines and 40 announcements). It rides in the URL fragment, so it is never uploaded, and your feed link is left out of it on purpose
 - **Plan** — set how big each task is (quick / medium / long) and BetterHuskyCT warns you honestly when the days left no longer fit the work, and resurfaces anything already overdue
 - **Several calendars, several courses** — HuskyCT issues one feed per course, so add as many as you have; file each under a course (code plus LEC / DIS / LAB / SEM), and every task shows its course, whether it is a class meeting or an assignment, its room, and the exact due time — with a per-task picker for the rows the default gets wrong
+- **Courses** — search and pin your courses, group them by term, and see upcoming and overdue assignments alongside points earned and grade changes. Each course links to its gradebook, materials, and syllabus when available. Pins and custom term labels stay in this browser.
 - **Rolling 7-day view** — Today / Tomorrow / This week, grouped and time-sorted
 - **Due-soon reminders** — an in-app banner for anything due in the next 24 hours, plus optional browser notifications while the app is open
 - **Works on a phone** — below 1024 px a bar along the bottom reaches every page (four main ones, and a *More* sheet with the rest), buttons and the completion checkbox are finger-sized on a touch screen, and the header fits the width
@@ -110,7 +111,7 @@ flowchart TB
 
 1. You paste an ICS URL into the dashboard.
 2. The client `POST`s it to `/api/calendar/import` (a Next.js route handler on the Node runtime).
-3. The payload is validated with Zod (one `url` field, ≤ 2048 characters; request body ≤ 4 KB).
+3. The endpoint reads up to 1.5 MiB of JSON and validates either a URL of at most 2048 characters or the text of an ICS file.
 4. `safe-fetch.ts` validates and downloads the feed (see **Security** below).
 5. `parse-calendar.ts` parses it with `node-ical`, expanding recurring events, handling all-day events, and extracting course codes from titles.
 6. The route returns `{ calendarName, importedAt, events[] }` as JSON with `Cache-Control: no-store`.
@@ -174,12 +175,13 @@ src/
 │  ├─ announcements/page.tsx         # /announcements  course announcements
 │  ├─ materials/page.tsx             # /materials      course files, videos and links
 │  ├─ grades/page.tsx                # /grades         gradebook rows and the points so far
+│  ├─ courses/page.tsx               # /courses        term groups, assignments, grades and materials
 │  ├─ insights/page.tsx              # /insights  workload analytics
 │  ├─ helper/page.tsx                # /helper    install the browser helper
 │  ├─ globals.css
 │  └─ icon.tsx
 ├─ components/
-│  ├─ calendar-provider.tsx          # Every piece of app state, in the root layout
+│  ├─ calendar-provider.tsx          # Persistent calendar, completion and settings state
 │  ├─ app-shell.tsx                  # Sidebar, header, footer
 │  ├─ connect-section.tsx            # Import form, course list, help text
 │  ├─ helper-section.tsx             # How to install the browser helper
@@ -206,6 +208,8 @@ src/
    ├─ effort.ts                      # Per-task effort estimates
    ├─ plan.ts                        # Work remaining vs days left -> at-risk judgement
    ├─ courses.ts                     # Course list, per-task overrides, 1.0.1 migration
+   ├─ course-workspace.ts            # Join, filter and group the saved course sources
+   ├─ calendar-refresh.ts            # Coalesced refreshes with stale-response protection
    ├─ calendar-source.ts             # Opt-in remembered feed URL
    ├─ export.ts                      # CSV export
    ├─ insights.ts                    # Workload analytics (completion, per course, per week)

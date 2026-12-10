@@ -4,9 +4,9 @@
 // away, with the cached shell as the offline fallback), while hashed build
 // assets are cache-first because their URLs change whenever their content does.
 // Bump CACHE_VERSION when this caching behaviour changes.
-// v2: pages are cached per route. Bumping clears v1, whose "/" entry may hold
-// another route's page or an error page.
-const CACHE_VERSION = "huskypilot-v2";
+// v3 ties writes to the fetch event and confines reads and cleanup to this app.
+const CACHE_VERSION = "huskypilot-v3";
+const APP_CACHE_NAME = /^huskypilot-v\d+$/;
 const APP_SHELL = "/";
 
 self.addEventListener("install", (event) => {
@@ -25,13 +25,29 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key !== CACHE_VERSION)
+            .filter((key) => APP_CACHE_NAME.test(key) && key !== CACHE_VERSION)
             .map((key) => caches.delete(key)),
         ),
       )
       .then(() => self.clients.claim()),
   );
 });
+
+async function cachedResponse(key) {
+  try {
+    return await (await caches.open(CACHE_VERSION)).match(key);
+  } catch {
+    return undefined;
+  }
+}
+
+function keepResponse(event, key, loading) {
+  event.waitUntil(loading.then((response) => {
+    if (!response?.ok || response.redirected || /\bno-store\b/i.test(response.headers.get("cache-control") ?? "")) return;
+    const copy = response.clone();
+    return caches.open(CACHE_VERSION).then((cache) => cache.put(key, copy));
+  }).catch(() => undefined));
+}
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;
@@ -40,7 +56,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   // Calendar imports must always hit the network, never the cache.
-  if (url.pathname.startsWith("/api/")) return;
+  if (url.pathname === "/api" || url.pathname.startsWith("/api/")) return;
 
   // Each route is cached under its own path. They all used to be written to "/",
   // so offline, every route served whichever page was visited last — /plan's
@@ -48,20 +64,12 @@ self.addEventListener("fetch", (event) => {
   // kept; offline falls back to the route's own copy, then to the home page.
   if (request.mode === "navigate") {
     const key = url.pathname;
+    const loading = fetch(request);
+    keepResponse(event, key, loading);
     event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response.ok && !response.redirected) {
-            const copy = response.clone();
-            caches.open(CACHE_VERSION).then((cache) => cache.put(key, copy));
-          }
-          return response;
-        })
-        .catch(() =>
-          caches
-            .match(key)
-            .then((cached) => cached || caches.match(APP_SHELL)),
-        ),
+      loading.then(async (response) => response.status >= 500 ? (await cachedResponse(key)) ?? response : response)
+        .catch(async () => (await cachedResponse(key)) ?? (await cachedResponse(APP_SHELL)) ??
+          new Response("Offline. Reconnect to open BetterHuskyCT.", { status: 503 })),
     );
     return;
   }
@@ -70,22 +78,10 @@ self.addEventListener("fetch", (event) => {
     url.pathname.startsWith("/_next/static/") ||
     url.pathname.startsWith("/icons/")
   ) {
-    event.respondWith(
-      caches.match(request).then(
-        (cached) =>
-          cached ||
-          fetch(request).then((response) => {
-            // Cache-first means a stored error would be served for good.
-            if (response.ok) {
-              const copy = response.clone();
-              caches
-                .open(CACHE_VERSION)
-                .then((cache) => cache.put(request, copy));
-            }
-            return response;
-          }),
-      ),
-    );
+    const cached = cachedResponse(request);
+    const loading = cached.then((hit) => hit ? null : fetch(request));
+    keepResponse(event, request, loading);
+    event.respondWith(cached.then((hit) => hit ?? loading));
   }
 });
 

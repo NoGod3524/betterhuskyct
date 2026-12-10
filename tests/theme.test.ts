@@ -137,6 +137,14 @@ test("a choice is kept, and following the device keeps nothing", () => {
   assert.equal(readTheme(null), "system");
 });
 
+test("a blocked theme write reports that the choice can only be applied for this session", () => {
+  const storage = { setItem: () => { throw new Error("Disabled"); }, removeItem: () => { throw new Error("Disabled"); } };
+  assert.equal(saveTheme("dark", storage), false);
+  assert.equal(saveTheme("system", storage), false);
+  assert.equal(saveTheme("light", null), false);
+  assert.equal(saveTheme("light", memoryStorage()), true);
+});
+
 test("the theme is set as an attribute, and removed to follow the device", () => {
   const attrs = new Map<string, string>();
   const root = { setAttribute: (k: string, v: string) => void attrs.set(k, v), removeAttribute: (k: string) => void attrs.delete(k) };

@@ -125,6 +125,17 @@ test("on a page behind More, the More button is the one marked current", async (
   await bar.unmount();
 });
 
+test("returning to the previous route leaves its More sheet closed", async () => {
+  const bar = await mountBar("/courses");
+  await bar.click(bar.more());
+  assert.ok(bar.q("[role=dialog]"));
+  await bar.show("/grades");
+  await bar.show("/courses");
+  assert.equal(bar.q("[role=dialog]"), null);
+  assert.equal(bar.more().getAttribute("aria-expanded"), "false");
+  await bar.unmount();
+});
+
 test("Escape closes the sheet and puts focus back on More", async () => {
   const bar = await mountBar("/");
   await bar.click(bar.more());
