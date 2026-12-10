@@ -179,14 +179,7 @@ export function serialiseCourseBook(book: CourseBook): {
 }
 
 export function saveCourseBook(storage: Storage, book: CourseBook) {
-  storage.setItem(
-    COURSES_STORAGE_KEY,
-    JSON.stringify({
-      version: COURSES_VERSION,
-      courses: book.courses,
-      assignments: book.assignments,
-    }),
-  );
+  storage.setItem(COURSES_STORAGE_KEY, JSON.stringify(serialiseCourseBook(book)));
 }
 
 export function clearCourseBook(storage: Storage) {
@@ -203,18 +196,20 @@ export function clearCourseBook(storage: Storage) {
 export function migrateLegacyCourseLabel(storage: Storage): CourseBook | null {
   const raw = storage.getItem(LEGACY_COURSE_LABEL_KEY);
   if (!raw) return null;
-  storage.removeItem(LEGACY_COURSE_LABEL_KEY);
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
+    storage.removeItem(LEGACY_COURSE_LABEL_KEY);
     return null;
   }
-  if (!isRecord(parsed) || typeof parsed.code !== "string") return null;
+  const code = isRecord(parsed) && typeof parsed.code === "string" ? normaliseCourseCode(parsed.code) : "";
 
-  const code = normaliseCourseCode(parsed.code);
-  if (!code) return null;
+  if (!code || !isRecord(parsed)) {
+    storage.removeItem(LEGACY_COURSE_LABEL_KEY);
+    return null;
+  }
 
   const book: CourseBook = {
     courses: [
@@ -227,7 +222,12 @@ export function migrateLegacyCourseLabel(storage: Storage): CourseBook | null {
     ],
     assignments: {},
   };
-  saveCourseBook(storage, book);
+  try {
+    saveCourseBook(storage, book);
+  } catch {
+    return book;
+  }
+  storage.removeItem(LEGACY_COURSE_LABEL_KEY);
   return book;
 }
 

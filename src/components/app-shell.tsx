@@ -18,6 +18,7 @@ import { MobileNav } from "@/components/mobile-nav";
 import { NAV_ITEMS } from "@/components/nav-items";
 import { SyncBanner } from "@/components/sync-banner";
 import { useCalendar } from "@/components/calendar-provider";
+import { browserStorage } from "@/lib/browser-storage";
 import { t } from "@/lib/i18n";
 import { applyTheme, nextTheme, readTheme, saveTheme, THEME_STORAGE_KEY, type Theme } from "@/lib/theme";
 
@@ -30,7 +31,10 @@ const themeListeners = new Set<() => void>();
 function subscribeTheme(listener: () => void) {
   themeListeners.add(listener);
   const onStorage = (event: StorageEvent) => {
-    if (event.key === THEME_STORAGE_KEY) listener();
+    if (event.key === THEME_STORAGE_KEY || event.key === null) {
+      applyTheme(readTheme(browserStorage()), document.documentElement);
+      listener();
+    }
   };
   window.addEventListener("storage", onStorage);
   return () => {
@@ -40,17 +44,18 @@ function subscribeTheme(listener: () => void) {
 }
 
 function useTheme(): [Theme, (theme: Theme) => void] {
+  const [sessionTheme, setSessionTheme] = useState<Theme | null>(null);
   const theme = useSyncExternalStore(
     subscribeTheme,
-    () => readTheme(window.localStorage),
+    () => readTheme(browserStorage()),
     () => "system" as Theme,
   );
   const choose = (next: Theme) => {
-    saveTheme(next, window.localStorage);
+    setSessionTheme(saveTheme(next, browserStorage()) ? null : next);
     applyTheme(next, document.documentElement);
     for (const listener of themeListeners) listener();
   };
-  return [theme, choose];
+  return [sessionTheme ?? theme, choose];
 }
 
 const THEME_ICONS = { system: Monitor, light: Sun, dark: Moon } as const;
@@ -87,6 +92,7 @@ export function AppShell({
     isImported,
     subscriptions,
     importCalendarFiles,
+    storageIssue,
   } = useCalendar();
   const [isDroppingFile, setIsDroppingFile] = useState(false);
   // Drag events fire per element as the pointer moves, so a plain boolean
@@ -316,6 +322,11 @@ export function AppShell({
           </header>
 
           <SyncBanner />
+          {storageIssue ? (
+            <p role="status" className="mt-4 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--muted)]">
+              {t(locale, "common.storageIssue")}
+            </p>
+          ) : null}
           {/* Keyed by the route, so each page arrives with its own fade. */}
           <div key={pathname} className="page-enter flex-1">
             {children}

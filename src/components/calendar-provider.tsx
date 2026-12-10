@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -38,6 +39,7 @@ import {
   type Subscription,
 } from "@/lib/subscriptions";
 import { CalendarFileError, readCalendarFile } from "@/lib/calendar-file";
+import { createCalendarRefresher } from "@/lib/calendar-refresh";
 import { watchClock } from "@/lib/clock";
 import { requestCalendarImport, type ImportRequest } from "@/lib/import-client";
 import {
@@ -86,6 +88,7 @@ import {
 import { computeInsights, type Insights } from "@/lib/insights";
 import {
   dueSoonTasks,
+  DEFAULT_REMINDER_STATE,
   reminderSignature,
   restoreReminderState,
   saveReminderState,
@@ -106,6 +109,8 @@ type CalendarContextValue = {
   now: Date;
   locale: Locale;
   changeLocale: (nextLocale: Locale) => void;
+  ready: boolean;
+  storageIssue: boolean;
 
   tasks: CalendarTask[];
   completedIds: Set<string>;
@@ -185,6 +190,7 @@ type CalendarContextValue = {
 };
 
 const CalendarContext = createContext<CalendarContextValue | null>(null);
+type CompletionSets = Record<CompletionSource, Set<string>>;
 
 export function useCalendar(): CalendarContextValue {
   const value = useContext(CalendarContext);
@@ -216,6 +222,8 @@ export function CalendarProvider({
 }) {
   const [now, setNow] = useState(() => new Date(initialNow));
   const [locale, setLocale] = useState<Locale>(DEFAULT_LOCALE);
+  const [ready, setReady] = useState(false);
+  const [storageIssue, setStorageIssue] = useState(false);
   const [calendarUrl, setCalendarUrl] = useState("");
   const [importCourseId, setImportCourseId] = useState("");
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
@@ -229,13 +237,16 @@ export function CalendarProvider({
   const [isLoading, setIsLoading] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [completedIds, setCompletedIds] = useState<Set<string>>(() => new Set());
+  const [completionSets, setCompletionSets] = useState<CompletionSets>(() => ({ demo: new Set(), imported: new Set() }));
+  const completionRef = useRef(completionSets);
   // Task id -> how much work the user says it is. Defaults to "medium".
   const [efforts, setEfforts] = useState<EffortMap>({});
+  const effortsRef = useRef(efforts);
   // Every course the user has named, plus the per-task overrides. A Blackboard
   // feed never labels a graded item with its course, and one feed can hold
   // several courses, so this cannot be a single label.
   const [courseBook, setCourseBook] = useState<CourseBook>(EMPTY_COURSE_BOOK);
+  const courseBookRef = useRef(courseBook);
   const [remindersEnabled, setRemindersEnabled] = useState(false);
   // The "what did we already notify about" log is bookkeeping for an external
   // system (localStorage), not rendered state, so it lives in a ref.
@@ -248,6 +259,10 @@ export function CalendarProvider({
   >("default");
   // Opt-in only: when false, a feed URL is never written to storage.
   const [rememberSource, setRememberSource] = useState(false);
+  const rememberSourceRef = useRef(false);
+  const calendarGeneration = useRef(0);
+  const importPending = useRef(false);
+  const [refreshFeed] = useState(createCalendarRefresher);
   // Mirrors `subscriptions` for async work, which would otherwise close over a
   // stale value between awaits.
   const subscriptionsRef = useRef<Subscription[]>([]);
@@ -262,19 +277,33 @@ export function CalendarProvider({
   const hasSubscriptions = subscriptions.length > 0;
   const isImported = hasSubscriptions && !demoMode;
 
+  const accessStorage = useCallback(function access<T>(fn: (storage: Storage) => T, fallback: T): T {
+    try {
+      return fn(window.localStorage);
+    } catch {
+      setStorageIssue(true);
+      return fallback;
+    }
+  }, []);
+
+  function updateCompletionSets(next: CompletionSets) {
+    completionRef.current = next;
+    setCompletionSets(next);
+  }
+
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);
 
   function changeLocale(nextLocale: Locale) {
     setLocale(nextLocale);
-    saveLocale(window.localStorage, nextLocale);
+    accessStorage((storage) => saveLocale(storage, nextLocale), undefined);
   }
 
   function commitSubscriptions(next: Subscription[]) {
     subscriptionsRef.current = next;
     setSubscriptions(next);
-    saveSubscriptions(window.localStorage, next);
+    accessStorage((storage) => saveSubscriptions(storage, next), undefined);
   }
 
   function commitAnnouncements(next: Announcement[]) {
@@ -283,7 +312,7 @@ export function CalendarProvider({
     const ordered = sortAnnouncements(next);
     announcementsRef.current = ordered;
     setAnnouncements(ordered);
-    saveAnnouncements(window.localStorage, ordered);
+    accessStorage((storage) => saveAnnouncements(storage, ordered), undefined);
   }
 
   /**
@@ -308,9 +337,6 @@ export function CalendarProvider({
     commitSubscriptions(next);
     setDemoMode(false);
     setRestoredFromStorage(false);
-    setCompletedIds(
-      ticksForTasks(restoreCompletedTaskIds(window.localStorage, "imported"), next),
-    );
     setNotice(
       t(
         locale,
@@ -320,67 +346,87 @@ export function CalendarProvider({
     );
   }
 
-  function requestImport(payload: ImportRequest) {
+  function requestImport(payload: ImportRequest, activeLocale = locale) {
     return requestCalendarImport(payload, {
-      unavailable: t(locale, "errors.importUnavailable"),
-      failed: t(locale, "errors.importFailed"),
+      unavailable: t(activeLocale, "errors.importUnavailable"),
+      failed: t(activeLocale, "errors.importFailed"),
     });
   }
 
-  function handleImport(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function startImport(): number | null {
+    if (importPending.current) return null;
     setError(null);
     setNotice(null);
+    if (subscriptionsRef.current.length >= MAX_SUBSCRIPTIONS) {
+      setError(t(locale, "errors.tooManyCalendars", { max: MAX_SUBSCRIPTIONS }));
+      return null;
+    }
+    importPending.current = true;
     setIsLoading(true);
+    return calendarGeneration.current;
+  }
 
-    return (async () => {
-      try {
-        const result = await requestImport({ url: calendarUrl });
-        const next = addSubscription(subscriptionsRef.current, result, {
-          courseId: importCourseId || null,
-          url: rememberSource ? calendarUrl : null,
-        });
+  function finishImport(generation: number) {
+    if (generation !== calendarGeneration.current) return;
+    importPending.current = false;
+    setIsLoading(false);
+  }
 
-        if (next.length === subscriptionsRef.current.length) {
-          setError(t(locale, "errors.tooManyCalendars", { max: MAX_SUBSCRIPTIONS }));
-          return;
-        }
+  function importTargetCourse() {
+    return courseBookRef.current.courses.some((course) => course.id === importCourseId) ? importCourseId : null;
+  }
 
-        applyAddedSubscriptions(next, result.events.length);
-        setCalendarUrl("");
-      } catch (caughtError) {
-        setError(
-          caughtError instanceof Error
-            ? caughtError.message
-            : t(locale, "errors.importFailed"),
-        );
-      } finally {
-        setIsLoading(false);
+  async function handleImport(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const generation = startImport();
+    if (generation === null) return;
+    try {
+      const result = await requestImport({ url: calendarUrl });
+      if (generation !== calendarGeneration.current) return;
+      const next = addSubscription(subscriptionsRef.current, result, {
+        courseId: importTargetCourse(),
+        url: rememberSource && rememberSourceRef.current ? calendarUrl.trim() : null,
+      });
+
+      if (next === subscriptionsRef.current) {
+        setError(t(locale, "errors.tooManyCalendars", { max: MAX_SUBSCRIPTIONS }));
+        return;
       }
-    })();
+      applyAddedSubscriptions(next, result.events.length);
+      setCalendarUrl("");
+    } catch (caughtError) {
+      if (generation === calendarGeneration.current) {
+        setError(caughtError instanceof Error ? caughtError.message : t(locale, "errors.importFailed"));
+      }
+    } finally {
+      finishImport(generation);
+    }
   }
 
   /**
    * Imports downloaded `.ics` files.
    *
-   * The file is read and parsed here in the page, so it is never uploaded and no
-   * link has to be found — which is the only import path that behaves the same
-   * way on Blackboard, Canvas, Moodle, Google Classroom and anything else that
-   * can hand out an iCalendar file.
+   * The page reads the file and sends its text to the same parser as link imports.
    */
   async function importCalendarFiles(files: File[]) {
     if (files.length === 0) return;
 
-    setError(null);
-    setNotice(null);
-    setIsLoading(true);
+    const generation = startImport();
+    if (generation === null) return;
 
     try {
       const accepted: Array<{ name: string; result: CalendarImportResult }> = [];
       const skipped: string[] = [];
+      let capped = false;
       for (const file of files) {
+        if (generation !== calendarGeneration.current) return;
+        if (accepted.length >= MAX_SUBSCRIPTIONS - subscriptionsRef.current.length) {
+          capped = true;
+          break;
+        }
         try {
           const { name, icsText } = await readCalendarFile(file);
+          if (generation !== calendarGeneration.current) return;
           accepted.push({ name, result: await requestImport({ ics: icsText }) });
         } catch (caughtError) {
           skipped.push(
@@ -391,10 +437,13 @@ export function CalendarProvider({
           );
         }
       }
+      if (generation !== calendarGeneration.current) return;
 
       if (accepted.length === 0) {
         setError(
-          skipped.length > 0
+          capped
+            ? t(locale, "errors.tooManyCalendars", { max: MAX_SUBSCRIPTIONS })
+            : skipped.length > 0
             ? t(locale, "errors.filesSkipped", { names: skipped.join(", ") })
             : t(locale, "errors.noCalendarFiles"),
         );
@@ -405,62 +454,54 @@ export function CalendarProvider({
         subscriptionsRef.current,
         accepted.map((entry) => entry.result),
         {
-          courseId: importCourseId || null,
+          courseId: importTargetCourse(),
           name: (index) => accepted[index].name,
         },
       );
       const added = next.length - subscriptionsRef.current.length;
-      const events = accepted.reduce(
+      const events = accepted.slice(0, added).reduce(
         (total, entry) => total + entry.result.events.length,
         0,
       );
 
-      applyAddedSubscriptions(next, events);
+      if (added > 0) applyAddedSubscriptions(next, events);
 
-      if (added < accepted.length) {
+      if (capped || added < accepted.length) {
         setError(t(locale, "errors.tooManyCalendars", { max: MAX_SUBSCRIPTIONS }));
       } else if (skipped.length > 0) {
         setError(t(locale, "errors.filesSkipped", { names: skipped.join(", ") }));
       }
     } finally {
-      setIsLoading(false);
+      finishImport(generation);
     }
   }
 
-  /** Re-fetch every feed the user asked us to remember, one at a time. */
-  async function refreshRemembered(
-    initial: Subscription[],
-    activeLocale: Locale,
-  ) {
-    const remembered = initial.filter((subscription) => subscription.url);
-    if (remembered.length === 0) return;
+  function refreshOne(id: string, activeLocale: Locale) {
+    return refreshFeed(id, {
+      read: () => subscriptionsRef.current,
+      write: commitSubscriptions,
+      load: (url) => requestImport({ url }, activeLocale),
+      failure: t(activeLocale, "errors.importFailed"),
+    });
+  }
 
+  async function refreshRemembered(initial: Subscription[], activeLocale: Locale) {
+    const generation = calendarGeneration.current;
     let failures = 0;
     let imported = 0;
-    for (const subscription of remembered) {
-      try {
-        const result = await requestImport({ url: subscription.url as string });
-        imported += result.events.length;
-        commitSubscriptions(
-          updateSubscription(subscriptionsRef.current, subscription.id, {
-            events: result.events,
-            name: result.calendarName,
-            importedAt: result.importedAt,
-            lastError: null,
-          }),
-        );
-      } catch {
-        // Offline, or the feed stopped working: keep the cached copy and say so.
-        failures += 1;
-        commitSubscriptions(
-          updateSubscription(subscriptionsRef.current, subscription.id, {
-            lastError: t(activeLocale, "subscriptions.failed"),
-          }),
-        );
+    let updated = 0;
+    for (const subscription of initial) {
+      if (generation !== calendarGeneration.current) return;
+      if (!subscription.url) continue;
+      const outcome = await refreshOne(subscription.id, activeLocale);
+      if (outcome.kind === "failed") failures++;
+      if (outcome.kind === "updated") {
+        updated++;
+        imported += outcome.events;
       }
     }
 
-    setCompletedIds((previous) => ticksForTasks(previous, subscriptionsRef.current));
+    if (generation !== calendarGeneration.current || updated + failures === 0) return;
     setNotice(
       failures === 0
         ? t(activeLocale, "notices.autoRefreshed", { count: imported })
@@ -470,13 +511,14 @@ export function CalendarProvider({
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      const currentTime = new Date();
-      setNow(currentTime);
-      const restoredLocale = restoreLocale(window.localStorage);
+      setNow(new Date());
+      const restoredLocale = accessStorage(restoreLocale, DEFAULT_LOCALE);
       setLocale(restoredLocale);
-      setRememberSource(restoreRememberSource(window.localStorage));
+      const remember = accessStorage(restoreRememberSource, false);
+      rememberSourceRef.current = remember;
+      setRememberSource(remember);
 
-      const restored = restoreSubscriptions(window.localStorage);
+      const restored = accessStorage(restoreSubscriptions, { subscriptions: [], recoveredFromCorruptData: false });
       subscriptionsRef.current = restored.subscriptions;
       setSubscriptions(restored.subscriptions);
       setDemoMode(restored.subscriptions.length === 0);
@@ -484,20 +526,15 @@ export function CalendarProvider({
       if (restored.subscriptions.length > 0) {
         setRestoredFromStorage(true);
         setNotice(t(restoredLocale, "notices.restoredImported"));
-        setCompletedIds(
-          ticksForTasks(
-            restoreCompletedTaskIds(window.localStorage, "imported"),
-            restored.subscriptions,
-          ),
-        );
-      } else {
-        if (restored.recoveredFromCorruptData) {
-          setNotice(t(restoredLocale, "notices.corruptDataCleared"));
-        }
-        setCompletedIds(restoreCompletedTaskIds(window.localStorage, "demo"));
+      } else if (restored.recoveredFromCorruptData) {
+        setNotice(t(restoredLocale, "notices.corruptDataCleared"));
       }
+      updateCompletionSets({
+        demo: accessStorage((storage) => restoreCompletedTaskIds(storage, "demo"), new Set<string>()),
+        imported: accessStorage((storage) => restoreCompletedTaskIds(storage, "imported"), new Set<string>()),
+      });
 
-      const restoredReminders = restoreReminderState(window.localStorage);
+      const restoredReminders = accessStorage(restoreReminderState, DEFAULT_REMINDER_STATE);
       setRemindersEnabled(restoredReminders.enabled);
       reminderLog.current = {
         lastSignature: restoredReminders.lastSignature,
@@ -506,17 +543,28 @@ export function CalendarProvider({
       setNotificationPermission(
         "Notification" in window ? Notification.permission : "unsupported",
       );
-      setEfforts(restoreEffortMap(window.localStorage));
-      setCourseBook(restoreCourseBook(window.localStorage));
+      effortsRef.current = accessStorage(restoreEffortMap, {});
+      setEfforts(effortsRef.current);
+      courseBookRef.current = accessStorage(restoreCourseBook, EMPTY_COURSE_BOOK);
+      setCourseBook(courseBookRef.current);
 
-      const restoredAnnouncements = restoreAnnouncements(window.localStorage);
+      const restoredAnnouncements = accessStorage(restoreAnnouncements, { announcements: [], recoveredFromCorruptData: false });
       announcementsRef.current = restoredAnnouncements.announcements;
       setAnnouncements(restoredAnnouncements.announcements);
 
+      setReady(true);
       void refreshRemembered(restored.subscriptions, restoredLocale);
     }, 0);
 
-    return () => window.clearTimeout(timer);
+    function retryStaleFeeds() {
+      const stale = subscriptionsRef.current.filter((subscription) => subscription.lastError);
+      if (stale.length > 0) void refreshRemembered(stale, accessStorage(restoreLocale, DEFAULT_LOCALE));
+    }
+    window.addEventListener("online", retryStaleFeeds);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("online", retryStaleFeeds);
+    };
     // Restore-on-mount must run exactly once. `refreshRemembered` is recreated
     // on every render, so listing it here would re-run the whole restore on each
     // render instead of once.
@@ -535,21 +583,30 @@ export function CalendarProvider({
    * only ever offered; nothing is written until the user accepts it.
    */
   useEffect(() => {
+    let latest = 0;
     function offerSyncLink() {
-      const packed = readSyncFragment(window.location.hash);
+      const change = ++latest;
+      const hash = window.location.hash;
+      const packed = readSyncFragment(hash);
+      setPendingSync(null);
       if (!packed) return;
 
-      const activeLocale = restoreLocale(window.localStorage);
+      const activeLocale = accessStorage(restoreLocale, DEFAULT_LOCALE);
       void decodeSyncPayload(packed).then((payload) => {
+        if (change !== latest || hash !== window.location.hash) return;
         if (payload) setPendingSync(payload);
         else setError(t(activeLocale, "sync.unreadable"));
       });
     }
 
-    offerSyncLink();
+    const initial = window.setTimeout(offerSyncLink, 0);
     window.addEventListener("hashchange", offerSyncLink);
-    return () => window.removeEventListener("hashchange", offerSyncLink);
-  }, []);
+    return () => {
+      latest++;
+      window.clearTimeout(initial);
+      window.removeEventListener("hashchange", offerSyncLink);
+    };
+  }, [accessStorage]);
 
   // Keeps `now` moving while the app is open; see `watchClock` for why. The
   // returned cleanup is the effect's, so an unmounted provider stops ticking.
@@ -560,6 +617,10 @@ export function CalendarProvider({
     () => (isImported ? mergeTasks(subscriptions) : demoTasks),
     [isImported, subscriptions, demoTasks],
   );
+  const completionSource: CompletionSource = isImported ? "imported" : "demo";
+  const completedIds = useMemo(() => (
+    completionSource === "imported" ? ticksForTasks(completionSets.imported, subscriptions) : completionSets.demo
+  ), [completionSource, completionSets, subscriptions]);
 
   const taskOwners = useMemo(() => taskOwnerIndex(subscriptions), [subscriptions]);
 
@@ -572,35 +633,30 @@ export function CalendarProvider({
   useEffect(() => {
     if (!needsCatalogue || catalogueReady) return;
     let cancelled = false;
-    loadCourseCatalogue().then(
-      () => {
+    function load() {
+      void loadCourseCatalogue().then(() => {
         if (!cancelled) setCatalogueReady(true);
-      },
-      () => undefined, // Offline: labels fall back to the feed's course, as they did before it arrived.
-    );
+      }, () => undefined);
+    }
+    load();
+    window.addEventListener("online", load);
     return () => {
       cancelled = true;
+      window.removeEventListener("online", load);
     };
   }, [needsCatalogue, catalogueReady]);
 
-  const completionSource: CompletionSource = isImported ? "imported" : "demo";
-
   function toggleTaskCompletion(taskId: string) {
-    setCompletedIds((previous) => {
-      const next = new Set(previous);
-      if (next.has(taskId)) {
-        next.delete(taskId);
-      } else {
-        next.add(taskId);
-      }
-      saveCompletedTaskIds(window.localStorage, completionSource, next);
-      return next;
-    });
+    const next = new Set(completionRef.current[completionSource]);
+    if (next.has(taskId)) next.delete(taskId);
+    else next.add(taskId);
+    updateCompletionSets({ ...completionRef.current, [completionSource]: next });
+    accessStorage((storage) => saveCompletedTaskIds(storage, completionSource, next), undefined);
   }
 
   function setReminderEnabled(enabled: boolean) {
     setRemindersEnabled(enabled);
-    saveReminderState(window.localStorage, { enabled, ...reminderLog.current });
+    accessStorage((storage) => saveReminderState(storage, { enabled, ...reminderLog.current }), undefined);
   }
 
   async function toggleReminders() {
@@ -633,11 +689,13 @@ export function CalendarProvider({
   const dueSoon = useMemo(() => dueSoonTasks(tasks, now), [tasks, now]);
 
   function setTaskEffort(taskId: string, level: EffortLevel) {
-    setEfforts((previous) => {
-      const next = withEffort(previous, taskId, level);
-      saveEffortMap(window.localStorage, next);
-      return next;
-    });
+    commitEfforts(withEffort(effortsRef.current, taskId, level));
+  }
+
+  function commitEfforts(next: EffortMap) {
+    effortsRef.current = next;
+    setEfforts(next);
+    accessStorage((storage) => saveEffortMap(storage, next), undefined);
   }
 
   /**
@@ -645,35 +703,36 @@ export function CalendarProvider({
    * typed — trimming here would swallow the space in "NRE 1000E".
    */
   function commitCourseBook(next: CourseBook) {
+    courseBookRef.current = next;
     setCourseBook(next);
-    saveCourseBook(window.localStorage, next);
+    accessStorage((storage) => saveCourseBook(storage, next), undefined);
   }
 
   function addCourse(code: string, component: CourseComponent | null) {
-    commitCourseBook(addCourseToBook(courseBook, code, component));
+    commitCourseBook(addCourseToBook(courseBookRef.current, code, component));
   }
 
   function editCourse(
     courseId: string,
     patch: { code?: string; component?: CourseComponent | null },
   ) {
-    commitCourseBook(updateCourseInBook(courseBook, courseId, patch));
+    commitCourseBook(updateCourseInBook(courseBookRef.current, courseId, patch));
   }
 
   function dropCourse(courseId: string) {
-    commitCourseBook(removeCourseFromBook(courseBook, courseId));
+    commitCourseBook(removeCourseFromBook(courseBookRef.current, courseId));
   }
 
   function setDefaultCourse(courseId: string | null) {
-    commitCourseBook(setDefaultInBook(courseBook, courseId));
+    commitCourseBook(setDefaultInBook(courseBookRef.current, courseId));
   }
 
   function setTaskCourse(taskId: string, courseId: string | null) {
-    commitCourseBook(assignTaskCourse(courseBook, taskId, courseId));
+    commitCourseBook(assignTaskCourse(courseBookRef.current, taskId, courseId));
   }
 
   function followDefaultCourse(taskId: string) {
-    commitCourseBook(clearTaskCourse(courseBook, taskId));
+    commitCourseBook(clearTaskCourse(courseBookRef.current, taskId));
   }
 
   /** Files a feed under a course, so its rows carry the right label. */
@@ -693,48 +752,23 @@ export function CalendarProvider({
     if (next.length === 0) {
       setDemoMode(true);
       setRestoredFromStorage(false);
-      setCompletedIds(restoreCompletedTaskIds(window.localStorage, "demo"));
     }
   }
 
   async function refreshSubscription(subscriptionId: string) {
-    const subscription = subscriptionsRef.current.find(
-      (entry) => entry.id === subscriptionId,
-    );
-    if (!subscription?.url) return;
-
-    try {
-      const result = await requestImport({ url: subscription.url });
-      commitSubscriptions(
-        updateSubscription(subscriptionsRef.current, subscriptionId, {
-          events: result.events,
-          name: result.calendarName,
-          importedAt: result.importedAt,
-          lastError: null,
-        }),
-      );
-      setNotice(
-        t(locale, "notices.importedEvents", { count: result.events.length }),
-      );
+    const outcome = await refreshOne(subscriptionId, locale);
+    if (outcome.kind === "updated") {
+      setNotice(t(locale, "notices.importedEvents", { count: outcome.events }));
       setError(null);
-    } catch (caughtError) {
-      const message =
-        caughtError instanceof Error
-          ? caughtError.message
-          : t(locale, "errors.importFailed");
-      commitSubscriptions(
-        updateSubscription(subscriptionsRef.current, subscriptionId, {
-          lastError: message,
-        }),
-      );
-      setError(message);
+    } else if (outcome.kind === "failed") {
+      setError(outcome.message);
     }
   }
 
   /** Drops the `#sync=…` fragment without reloading or navigating. */
   function clearSyncFragment() {
     const { pathname, search } = window.location;
-    window.history.replaceState(null, "", `${pathname}${search}`);
+    window.history.replaceState(window.history.state, "", `${pathname}${search}`);
   }
 
   /**
@@ -745,6 +779,7 @@ export function CalendarProvider({
    * the second device skip the import entirely.
    */
   async function createSyncLink() {
+    const generation = calendarGeneration.current;
     setIsPackingSync(true);
     setSyncError(null);
     try {
@@ -755,20 +790,21 @@ export function CalendarProvider({
           importedAt: subscription.importedAt,
           events: subscription.events,
         })),
-        completedIds,
-        efforts,
-        courses: courseBook,
+        completedIds: completionRef.current.imported,
+        efforts: effortsRef.current,
+        courses: courseBookRef.current,
         announcements: announcementsRef.current,
       });
       const packed = await encodeSyncPayload(payload);
+      if (generation !== calendarGeneration.current) return;
 
       setOutgoingSyncLink(
         syncLink(window.location.origin, window.location.pathname, packed),
       );
     } catch {
-      setSyncError(t(locale, "sync.packFailed"));
+      if (generation === calendarGeneration.current) setSyncError(t(locale, "sync.packFailed"));
     } finally {
-      setIsPackingSync(false);
+      if (generation === calendarGeneration.current) setIsPackingSync(false);
     }
   }
 
@@ -779,13 +815,13 @@ export function CalendarProvider({
     // decided by `planSyncApply`; this only writes the result.
     const plan = planSyncApply(
       {
-        courses: courseBook,
-        efforts,
+        courses: courseBookRef.current,
+        efforts: effortsRef.current,
         subscriptions: subscriptionsRef.current,
         announcements: announcementsRef.current,
         showingImported: isImported,
-        ticksOnScreen: completedIds,
-        savedTicks: restoreCompletedTaskIds(window.localStorage, "imported"),
+        ticksOnScreen: completionRef.current[completionSource],
+        savedTicks: completionRef.current.imported,
       },
       pendingSync,
     );
@@ -796,12 +832,11 @@ export function CalendarProvider({
     // After `commitCourseBook`, so the resolution the merge just did against the
     // merged book is what gets stored rather than a resolution against the old one.
     commitAnnouncements(merged.announcements);
-    setEfforts(merged.efforts);
-    saveEffortMap(window.localStorage, merged.efforts);
-    saveCompletedTaskIds(window.localStorage, "imported", plan.ticksToSave);
+    commitEfforts(merged.efforts);
+    updateCompletionSets({ ...completionRef.current, imported: plan.ticksToSave });
+    accessStorage((storage) => saveCompletedTaskIds(storage, "imported", plan.ticksToSave), undefined);
 
     if (plan.showImported) setDemoMode(false);
-    if (plan.ticksOnScreen) setCompletedIds(plan.ticksOnScreen);
     setRestoredFromStorage(false);
     setPendingSync(null);
     setOutgoingSyncLink(null);
@@ -859,11 +894,11 @@ export function CalendarProvider({
       lastSignature: signature,
       lastNotifiedAt: new Date().toISOString(),
     };
-    saveReminderState(window.localStorage, {
+    accessStorage((storage) => saveReminderState(storage, {
       enabled: true,
       ...reminderLog.current,
-    });
-  }, [remindersEnabled, notificationPermission, dueSoon, locale]);
+    }), undefined);
+  }, [remindersEnabled, notificationPermission, dueSoon, locale, accessStorage]);
 
   const groups = useMemo(() => groupTasks(tasks, now, locale), [tasks, now, locale]);
   // The groups keep class meetings — seeing your day is useful — but the
@@ -900,15 +935,15 @@ export function CalendarProvider({
   }, [subscriptions, locale]);
 
   function toggleRememberSource() {
-    const next = !rememberSource;
+    const next = !rememberSourceRef.current;
+    rememberSourceRef.current = next;
     setRememberSource(next);
-    saveRememberSource(window.localStorage, next);
+    accessStorage((storage) => saveRememberSource(storage, next), undefined);
   }
 
   function restoreDemo() {
     setDemoMode(true);
     setRestoredFromStorage(false);
-    setCompletedIds(restoreCompletedTaskIds(window.localStorage, "demo"));
     setNotice(
       hasSubscriptions
         ? t(locale, "notices.demoRestoredWithSaved")
@@ -918,20 +953,25 @@ export function CalendarProvider({
   }
 
   function clearSavedData() {
-    clearSubscriptions(window.localStorage);
-    clearCompletedTaskIds(window.localStorage, "imported");
-    saveEffortMap(window.localStorage, {});
-    clearCourseBook(window.localStorage);
-    clearAnnouncements(window.localStorage);
+    calendarGeneration.current++;
+    importPending.current = false;
+    setIsLoading(false);
+    accessStorage(clearSubscriptions, undefined);
+    accessStorage((storage) => clearCompletedTaskIds(storage, "imported"), undefined);
+    accessStorage(clearCourseBook, undefined);
+    accessStorage(clearAnnouncements, undefined);
     subscriptionsRef.current = [];
     announcementsRef.current = [];
     setSubscriptions([]);
     setAnnouncements([]);
+    courseBookRef.current = EMPTY_COURSE_BOOK;
     setCourseBook(EMPTY_COURSE_BOOK);
-    setEfforts({});
+    commitEfforts({});
+    updateCompletionSets({ ...completionRef.current, imported: new Set() });
     setDemoMode(true);
     setRestoredFromStorage(false);
-    setCompletedIds(restoreCompletedTaskIds(window.localStorage, "demo"));
+    setOutgoingSyncLink(null);
+    setIsPackingSync(false);
     setNotice(t(locale, "notices.savedDataCleared"));
     setError(null);
   }
@@ -960,12 +1000,6 @@ export function CalendarProvider({
 
     setDemoMode(false);
     setRestoredFromStorage(true);
-    setCompletedIds(
-      ticksForTasks(
-        restoreCompletedTaskIds(window.localStorage, "imported"),
-        subscriptionsRef.current,
-      ),
-    );
     setNotice(t(locale, "notices.savedImportRestored"));
     setError(null);
   }
@@ -977,6 +1011,8 @@ export function CalendarProvider({
     now,
     locale,
     changeLocale,
+    ready,
+    storageIssue,
     tasks,
     completedIds,
     toggleTaskCompletion,

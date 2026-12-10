@@ -30,12 +30,14 @@ export function applyTheme(theme: Theme, root: { setAttribute(name: string, valu
   else root.setAttribute("data-theme", theme);
 }
 
-export function saveTheme(theme: Theme, storage: Pick<Storage, "setItem" | "removeItem"> | null | undefined) {
+export function saveTheme(theme: Theme, storage: Pick<Storage, "setItem" | "removeItem"> | null | undefined): boolean {
+  if (!storage) return false;
   try {
-    if (theme === "system") storage?.removeItem(THEME_STORAGE_KEY);
-    else storage?.setItem(THEME_STORAGE_KEY, theme);
+    if (theme === "system") storage.removeItem(THEME_STORAGE_KEY);
+    else storage.setItem(THEME_STORAGE_KEY, theme);
+    return true;
   } catch {
-    /* the choice holds for this visit; the next starts from the device */
+    return false;
   }
 }
 

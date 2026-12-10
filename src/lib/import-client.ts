@@ -44,6 +44,7 @@ export async function requestCalendarImport(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(25_000),
     });
     result = await response.json();
   } catch {

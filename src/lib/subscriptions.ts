@@ -138,9 +138,11 @@ export function migrateLegacyImport(storage: Storage): Subscription[] | null {
 
   const parsed = parseStoredImportPayload(raw);
   const source = sourceRaw ? parseStoredSource(sourceRaw) : null;
-  storage.removeItem(IMPORT_STORAGE_KEY);
-  storage.removeItem(CALENDAR_SOURCE_STORAGE_KEY);
-  if (!parsed) return null;
+  if (!parsed) {
+    storage.removeItem(IMPORT_STORAGE_KEY);
+    storage.removeItem(CALENDAR_SOURCE_STORAGE_KEY);
+    return null;
+  }
 
   const subscriptions: Subscription[] = [
     {
@@ -153,7 +155,13 @@ export function migrateLegacyImport(storage: Storage): Subscription[] | null {
       events: parsed.events,
     },
   ];
-  saveSubscriptions(storage, subscriptions);
+  try {
+    saveSubscriptions(storage, subscriptions);
+  } catch {
+    return subscriptions;
+  }
+  storage.removeItem(IMPORT_STORAGE_KEY);
+  storage.removeItem(CALENDAR_SOURCE_STORAGE_KEY);
   return subscriptions;
 }
 

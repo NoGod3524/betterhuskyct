@@ -52,6 +52,16 @@ class MemoryStorage implements Storage {
   }
 }
 
+test("legacy calendar data survives a failed migration write", () => {
+  const storage = new MemoryStorage();
+  const raw = serializeImportPayload({ calendarName: "Existing", importedAt: "2026-09-10T12:00:00.000Z", events: [task("a")] });
+  storage.setItem(IMPORT_STORAGE_KEY, raw);
+  storage.setItem = () => { throw new Error("Quota exceeded"); };
+  assert.equal(restoreSubscriptions(storage).subscriptions[0].events[0].id, "a");
+  assert.equal(storage.getItem(IMPORT_STORAGE_KEY), raw);
+  assert.equal(storage.getItem(SUBSCRIPTIONS_STORAGE_KEY), null);
+});
+
 function task(id: string, title = id): CalendarTask {
   return {
     id,

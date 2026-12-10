@@ -4,6 +4,9 @@ import { after, beforeEach, test } from "node:test";
 import { isCourseCatalogueLoaded } from "../src/lib/course-catalogue.ts";
 import { EMPTY_COURSE_BOOK } from "../src/lib/courses.ts";
 import { t } from "../src/lib/i18n.ts";
+import { restoreCompletedTaskIds, saveCompletedTaskIds } from "../src/lib/completion-storage.ts";
+import { REMEMBER_SOURCE_KEY, restoreSubscriptions, saveSubscriptions } from "../src/lib/subscriptions.ts";
+import type { CalendarImportResult } from "../src/lib/calendar-types.ts";
 import { buildSyncPayload, encodeSyncPayload } from "../src/lib/sync.ts";
 import { installDom } from "./support/dom.ts";
 
@@ -269,5 +272,137 @@ test("an import answered by a platform error page shows a sentence, not the pars
   });
 
   assert.equal(app.calendar.error, t("en", "errors.importUnavailable"));
+  await app.unmount();
+});
+
+const url = "https://example.edu/course.ics";
+const date = new RealDate(RealDate.now() + 86_400_000).toISOString();
+const reading: CalendarImportResult = {
+  calendarName: "Course", importedAt: date, events: [{
+    id: "assignment-1", title: "Reading", course: "ECON 1201", start: date, dateKey: null, end: null, allDay: false, location: null,
+  }],
+};
+const submit = { preventDefault() {} } as Parameters<Calendar["handleImport"]>[0];
+
+function seedFeed() {
+  saveSubscriptions(window.localStorage, [{
+    id: "remembered", name: reading.calendarName, importedAt: date, url, courseId: null, lastError: null, events: reading.events,
+  }]);
+}
+
+test("a malformed refresh keeps the last good tasks and reconnect retries it", async () => {
+  seedFeed();
+  let requests = 0;
+  globalThis.fetch = async () => ++requests === 1 ? Response.json({ events: null }) : Response.json({ ...reading, events: [] });
+  const app = await mount();
+  assert.equal(app.calendar.tasks[0].title, "Reading");
+  assert.equal(app.calendar.notice, t("en", "notices.autoRefreshFailed"));
+  assert.ok(restoreSubscriptions(window.localStorage).subscriptions[0].lastError);
+
+  await act(async () => window.dispatchEvent(new window.Event("online")));
+  assert.equal(requests, 2);
+  assert.equal(app.calendar.tasks.length, 0);
+  assert.equal(app.calendar.subscriptions[0].lastError, null);
+  await app.unmount();
+});
+
+test("manual and automatic refresh share a fetch and leave demo completion alone", async () => {
+  seedFeed();
+  saveCompletedTaskIds(window.localStorage, "imported", new Set(["assignment-1"]));
+  const response = Promise.withResolvers<Response>();
+  let requests = 0;
+  globalThis.fetch = () => { requests++; return response.promise; };
+  const app = await mount();
+  let manual: Promise<void> | undefined;
+  await act(async () => { manual = app.calendar.refreshSubscription("remembered"); });
+  await act(async () => app.calendar.restoreDemo());
+  const demo = app.calendar.tasks[0].id;
+  await act(async () => app.calendar.toggleTaskCompletion(demo));
+  await act(async () => {
+    response.resolve(Response.json({ ...reading, events: [] }));
+    await manual;
+  });
+  assert.equal(requests, 1);
+  assert.equal(app.calendar.completedIds.has(demo), true);
+  assert.deepEqual([...restoreCompletedTaskIds(window.localStorage, "imported")], ["assignment-1"]);
+  await act(async () => app.calendar.restoreSavedImport());
+  assert.equal(app.calendar.completedIds.size, 0);
+  globalThis.fetch = async () => Response.json(reading);
+  await act(async () => app.calendar.refreshSubscription("remembered"));
+  assert.deepEqual([...app.calendar.completedIds], ["assignment-1"]);
+  await app.unmount();
+});
+
+test("clearing while an import is pending discards its later result", async () => {
+  const response = Promise.withResolvers<Response>();
+  globalThis.fetch = () => response.promise;
+  const app = await mount();
+  await act(async () => app.calendar.setCalendarUrl(url));
+  let pending: Promise<void> | undefined;
+  await act(async () => { pending = app.calendar.handleImport(submit); });
+  assert.equal(app.calendar.isLoading, true);
+  await act(async () => app.calendar.clearSavedData());
+  await act(async () => {
+    response.resolve(Response.json(reading));
+    await pending;
+  });
+  assert.equal(app.calendar.isLoading, false);
+  assert.equal(app.calendar.subscriptions.length, 0);
+  assert.equal(app.calendar.notice, t("en", "notices.savedDataCleared"));
+  await app.unmount();
+});
+
+test("turning off Remember new links during import leaves the URL out of storage", async () => {
+  window.localStorage.setItem(REMEMBER_SOURCE_KEY, "true");
+  const response = Promise.withResolvers<Response>();
+  globalThis.fetch = () => response.promise;
+  const app = await mount();
+  await act(async () => app.calendar.setCalendarUrl(url));
+  let pending: Promise<void> | undefined;
+  await act(async () => { pending = app.calendar.handleImport(submit); });
+  await act(async () => app.calendar.toggleRememberSource());
+  await act(async () => {
+    response.resolve(Response.json(reading));
+    await pending;
+  });
+  assert.equal(app.calendar.subscriptions[0].url, null);
+  assert.equal(restoreSubscriptions(window.localStorage).subscriptions[0].url, null);
+  await app.unmount();
+});
+
+test("blocked local storage still allows the current tab to import and complete work", async () => {
+  const saved = Object.getOwnPropertyDescriptor(window, "localStorage");
+  Object.defineProperty(window, "localStorage", { configurable: true, get() { throw new Error("Blocked"); } });
+  try {
+    globalThis.fetch = async () => Response.json(reading);
+    const app = await mount();
+    assert.equal(app.calendar.ready, true);
+    assert.equal(app.calendar.storageIssue, true);
+    await act(async () => app.calendar.setCalendarUrl(url));
+    await act(async () => app.calendar.handleImport(submit));
+    await act(async () => app.calendar.toggleTaskCompletion("assignment-1"));
+    assert.equal(app.calendar.isImported, true);
+    assert.deepEqual([...app.calendar.completedIds], ["assignment-1"]);
+    await app.unmount();
+  } finally {
+    if (saved) Object.defineProperty(window, "localStorage", saved);
+    else Reflect.deleteProperty(window, "localStorage");
+  }
+});
+
+test("leaving the sync fragment retracts the pending import offer", async () => {
+  const app = await mount();
+  const packed = await encodeSyncPayload(buildSyncPayload({ feeds: [], completedIds: [], efforts: {}, courses: EMPTY_COURSE_BOOK }));
+  await act(async () => {
+    window.location.hash = `#sync=${packed}`;
+    window.dispatchEvent(new window.Event("hashchange"));
+  });
+  await settle(60);
+  assert.ok(app.calendar.pendingSync);
+  await act(async () => {
+    window.location.hash = "#course=math";
+    window.dispatchEvent(new window.Event("hashchange"));
+  });
+  assert.equal(app.calendar.pendingSync, null);
   await app.unmount();
 });
