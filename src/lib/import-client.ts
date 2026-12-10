@@ -1,4 +1,5 @@
-import type { CalendarImportResult } from "./calendar-types.ts";
+import { parseCalendarImportResult, type CalendarImportResult } from "./calendar-types.ts";
+import { isRecord } from "./payload.ts";
 
 /**
  * The page's side of `POST /api/calendar/import`.
@@ -37,7 +38,7 @@ export async function requestCalendarImport(
   fetchImpl: FetchLike = fetch,
 ): Promise<CalendarImportResult> {
   let response: Response;
-  let result: CalendarImportResult & { error?: string };
+  let result: unknown;
   try {
     response = await fetchImpl(IMPORT_ENDPOINT, {
       method: "POST",
@@ -50,8 +51,10 @@ export async function requestCalendarImport(
   }
 
   if (!response.ok) {
-    throw new Error(result.error ?? messages.failed);
+    throw new Error(isRecord(result) && typeof result.error === "string" && result.error.trim() ? result.error : messages.failed);
   }
 
-  return result;
+  const calendar = parseCalendarImportResult(result);
+  if (!calendar) throw new Error(messages.unavailable);
+  return calendar;
 }

@@ -1,5 +1,6 @@
 import type { Announcement } from "./announcements.ts";
 import type { ProviderId, SummaryItem, SummaryLocale, SummaryRequest } from "./summary-models.ts";
+import { isRecord } from "./payload.ts";
 
 /**
  * The page's side of summarising a course's announcements.
@@ -20,7 +21,7 @@ export const MAX_SUMMARY_CHARACTERS = 20_000;
 /** Newest first, so anything cut to fit is the oldest news. */
 export function newestFirst(announcements: Announcement[]): Announcement[] {
   return [...announcements].sort((left, right) =>
-    left.announced === right.announced ? 0 : left.announced < right.announced ? 1 : -1,
+    right.announced.localeCompare(left.announced) || left.id.localeCompare(right.id),
   );
 }
 
@@ -107,7 +108,7 @@ export async function requestSummary(
   fetchImpl: FetchLike = fetch,
 ): Promise<ReceivedSummary> {
   let response: Response;
-  let body: { summary?: unknown; problem?: unknown; provider?: unknown };
+  let body: unknown;
   try {
     response = await fetchImpl(SUMMARY_ENDPOINT, {
       method: "POST",
@@ -120,11 +121,14 @@ export async function requestSummary(
     throw new SummaryError("unavailable");
   }
 
+  if (!isRecord(body)) throw new SummaryError("failed");
   if (response.ok && typeof body.summary === "string" && body.summary.trim()) {
     const provider = PROVIDERS.find((id) => id === body.provider) ?? null;
     return { text: body.summary.trim(), provider };
   }
-  const problem = typeof body.problem === "string" ? KNOWN_PROBLEMS[body.problem] : undefined;
+  const problem = typeof body.problem === "string" && Object.hasOwn(KNOWN_PROBLEMS, body.problem)
+    ? KNOWN_PROBLEMS[body.problem]
+    : undefined;
   throw new SummaryError(problem ?? "failed");
 }
 
@@ -133,8 +137,5 @@ export async function requestSummary(
  * kept for the session is reused only while both are still the same.
  */
 export function summarySignature(announcements: Announcement[], locale: SummaryLocale): string {
-  return `${locale}\n${announcements
-    .map((announcement) => announcement.id)
-    .sort()
-    .join("|")}`;
+  return JSON.stringify([locale, newestFirst(announcements).map((entry) => [entry.id, entry.title, entry.body, entry.posted])]);
 }

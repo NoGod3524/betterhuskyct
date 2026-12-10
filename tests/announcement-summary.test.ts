@@ -94,6 +94,8 @@ test("each problem the endpoint names becomes a reason the page can say", async 
     [Response.json({ problem: "not-configured" }, { status: 503 }), "unavailable"],
     [Response.json({ problem: "something-new" }, { status: 500 }), "failed"],
     [Response.json({ summary: "   " }), "failed"],
+    [Response.json(null), "failed"],
+    [Response.json({ problem: "toString" }, { status: 500 }), "failed"],
     // A platform error page instead of the endpoint's JSON.
     [new Response("<html>504</html>", { status: 504 }), "unavailable"],
   ];
@@ -120,6 +122,7 @@ test("a summary is reused only for the same announcements in the same language",
   assert.equal(summarySignature(two, "en"), summarySignature([...two].reverse(), "en"));
   assert.notEqual(summarySignature(two, "en"), summarySignature([...two, announcement(3)], "en"));
   assert.notEqual(summarySignature(two, "en"), summarySignature(two, "zh-CN"));
+  assert.notEqual(summarySignature(two, "en"), summarySignature([{ ...two[0], body: "Updated room" }, two[1]], "en"));
   assert.deepEqual(
     newestFirst(two).map((entry) => entry.id),
     ["a2", "a1"],

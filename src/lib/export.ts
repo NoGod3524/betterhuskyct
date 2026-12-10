@@ -18,16 +18,17 @@ export const CSV_BOM = "\uFEFF";
 
 /** Quote a cell when it contains a delimiter, a quote, or a line break. */
 function csvCell(value: string): string {
-  if (/[",\r\n]/.test(value)) {
-    return `"${value.replaceAll('"', '""')}"`;
+  const text = /^(?:[\t\r\n]|\s*[=+\-@＝＋－＠])/.test(value) ? `'${value}` : value;
+  if (/[",\r\n]/.test(text)) {
+    return `"${text.replaceAll('"', '""')}"`;
   }
-  return value;
+  return text;
 }
 
 /**
  * Render tasks as CSV. Headers stay in English on purpose: the file is meant to
- * open cleanly in Excel, Sheets, or Notion, and the user's own text (titles,
- * courses, locations) is passed through unchanged.
+ * open cleanly in Excel, Sheets, or Notion. Prefix formula-like values so
+ * spreadsheet programs treat calendar text as text.
  */
 export function tasksToCsv(
   tasks: CalendarTask[],

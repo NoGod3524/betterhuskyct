@@ -1,12 +1,12 @@
 import ical, {
   type CalendarComponent,
   type EventInstance,
-  type ParameterValue,
   type VEvent,
   type VTodo,
 } from "node-ical";
 
 import type { CalendarImportResult, CalendarTask, TaskKind } from "./calendar-types.ts";
+import { isRecord } from "./payload.ts";
 
 const MAX_EVENTS = 500;
 /** A daily meeting for about five months; far more than any real class. */
@@ -30,9 +30,9 @@ export function blackboardKind(uid: string): TaskKind | null {
   return null;
 }
 
-function textValue(value: ParameterValue | undefined) {
-  if (!value) return "";
-  return typeof value === "string" ? value : value.val;
+function textValue(value: unknown): string {
+  if (typeof value === "string") return value;
+  return isRecord(value) && typeof value.val === "string" ? value.val : "";
 }
 
 function cleanText(value: string) {
@@ -70,7 +70,9 @@ function allDayKey(value: CalendarDate) {
 
 function splitCourseAndTitle(rawTitle: string, categories?: string[]) {
   const title = cleanText(rawTitle) || "Untitled calendar event";
-  const category = categories?.map(cleanText).find((item) => item.length > 1 && item.length <= 40);
+  const category = Array.isArray(categories)
+    ? categories.map(textValue).map(cleanText).find((item) => item.length > 1 && item.length <= 40)
+    : null;
 
   const bracketed = title.match(/^\[([^\]]{2,32})\]\s*(.+)$/);
   if (bracketed) {
@@ -102,7 +104,7 @@ function taskFromEvent(
     title,
     start: start.toISOString(),
     dateKey: allDay ? allDayKey(start) : null,
-    end: end?.toISOString() ?? null,
+    end: end instanceof Date && Number.isFinite(end.valueOf()) ? end.toISOString() : null,
     allDay,
     location: cleanText(textValue(event.location)) || null,
     kind: blackboardKind(event.uid),
@@ -120,7 +122,7 @@ function taskFromInstance(instance: EventInstance) {
 
 function taskFromTodo(todo: VTodo) {
   const start = todo.due ?? todo.start;
-  if (!start) return null;
+  if (!(start instanceof Date) || !Number.isFinite(start.valueOf())) return null;
   const { course, title } = splitCourseAndTitle(
     textValue(todo.summary),
     todo.categories,
@@ -223,7 +225,7 @@ export async function parseCalendar(
     .slice(0, MAX_EVENTS);
 
   return {
-    calendarName: parsed.vcalendar?.["WR-CALNAME"] ?? null,
+    calendarName: textValue(parsed.vcalendar?.["WR-CALNAME"]) || null,
     importedAt: now.toISOString(),
     events: uniqueTasks,
   };

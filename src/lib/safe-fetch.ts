@@ -1,6 +1,7 @@
 import { lookup } from "node:dns/promises";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
+import { isCalendarText } from "./calendar-file.ts";
 
 const MAX_REDIRECTS = 3;
 const MAX_CALENDAR_BYTES = 2 * 1024 * 1024;
@@ -71,7 +72,7 @@ function validateCalendarUrl(rawUrl: string) {
 
 async function resolvePublicAddress(hostname: string) {
   const cleanHostname = hostname.replace(/^\[|\]$/g, "");
-  const answers = await lookup(cleanHostname, { all: true, verbatim: true });
+  const answers = await lookup(cleanHostname, { all: true, verbatim: true }).catch(() => []);
 
   if (!answers.length) {
     throw new SafeFetchError("The calendar server could not be found.");
@@ -181,8 +182,8 @@ async function download(
 
         const declaredLength = Number(response.headers["content-length"] ?? 0);
         if (declaredLength > MAX_CALENDAR_BYTES) {
-          response.resume();
           fail(new SafeFetchError("That calendar file is larger than 2 MB."));
+          response.destroy();
           return;
         }
 
@@ -233,7 +234,7 @@ export async function fetchCalendarText(rawUrl: string) {
   // slow-drip server cannot hold the function open past it.
   const body = await download(url, MAX_REDIRECTS, Date.now() + TOTAL_TIMEOUT_MS);
 
-  if (!/BEGIN:VCALENDAR/i.test(body) || !/END:VCALENDAR/i.test(body)) {
+  if (!isCalendarText(body)) {
     throw new SafeFetchError(
       "That link did not return an ICS calendar. Check that you copied the calendar feed URL, not a web page.",
     );

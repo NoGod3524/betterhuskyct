@@ -11,6 +11,10 @@
 /** Anything larger is not a semester of deadlines. */
 export const MAX_CALENDAR_FILE_BYTES = 1024 * 1024;
 
+export function isCalendarText(text: string): boolean {
+  return /^[ \t\uFEFF]*BEGIN:VCALENDAR[ \t]*$/im.test(text) && /^[ \t]*END:VCALENDAR[ \t]*$/im.test(text);
+}
+
 /** Why a file could not be used. The caller owns the wording. */
 export type CalendarFileProblem = "too-large" | "not-a-calendar";
 
@@ -44,7 +48,7 @@ export async function readCalendarFile(
   }
 
   const icsText = await file.text();
-  if (!/BEGIN:VCALENDAR/i.test(icsText)) {
+  if (!isCalendarText(icsText)) {
     throw new CalendarFileError("not-a-calendar");
   }
 

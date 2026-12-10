@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, mock, test } from "node:test";
+import { setImmediate } from "node:timers/promises";
 
 import { POST } from "../src/app/api/announcements/summarize/route.ts";
 
@@ -205,4 +206,65 @@ test("one person asking for many different summaries is slowed down", async () =
   assert.equal(response.status, 429);
   assert.deepEqual(await response.json(), { problem: "rate-limited" });
   assert.ok(response.headers.get("Retry-After"));
+});
+
+test("concurrent matching readers share one provider request", async () => {
+  const started = Promise.withResolvers<void>();
+  const answer = Promise.withResolvers<Response>();
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    started.resolve();
+    return answer.promise;
+  };
+  const body = payload();
+  const first = call(body, { country: "US" });
+  await started.promise;
+  const second = call(body, { country: "CA" });
+  await setImmediate();
+  answer.resolve(says("- Joint summary.")());
+
+  for (const response of await Promise.all([first, second])) {
+    assert.deepEqual(await response.json(), { summary: "- Joint summary.", provider: "glm" });
+  }
+  assert.equal(calls, 1);
+});
+
+test("a restricted reader cannot join a flight that may use Gemini", async () => {
+  const geminiStarted = Promise.withResolvers<void>();
+  const geminiAnswer = Promise.withResolvers<Response>();
+  let glmCalls = 0;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("z.ai")) return ++glmCalls === 1 ? busy() : says("- Eligible summary.")();
+    geminiStarted.resolve();
+    return geminiAnswer.promise;
+  };
+  const body = payload();
+  const usa = call(body, { country: "US" });
+  await geminiStarted.promise;
+  const germany = call(body, { country: "DE" });
+  await setImmediate();
+  geminiAnswer.resolve(says("- Gemini summary.")());
+
+  assert.equal((await (await usa).json()).provider, "gemini");
+  assert.deepEqual(await (await germany).json(), { summary: "- Eligible summary.", provider: "glm" });
+});
+
+test("expired successful entries are refetched", async () => {
+  let now = Date.now();
+  mock.method(Date, "now", () => now);
+  const calls = stubUpstream({ glm: [says("- First."), says("- Refreshed.")] });
+  const body = payload();
+
+  assert.equal((await (await call(body)).json()).summary, "- First.");
+  now += 6 * 60 * 60 * 1000 + 1;
+  assert.equal((await (await call(body)).json()).summary, "- Refreshed.");
+  assert.equal(calls.length, 2);
+});
+
+test("the summary cap counts UTF-8 bytes before any model work", async () => {
+  const calls = stubUpstream({ glm: [says("- unused")] });
+  const response = await call(JSON.stringify("课".repeat(40_000)));
+  assert.equal(response.status, 413);
+  assert.equal(calls.length, 0);
 });

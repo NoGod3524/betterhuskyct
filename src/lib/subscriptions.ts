@@ -1,9 +1,9 @@
-import type { CalendarTask } from "./calendar-types.ts";
+import { isCalendarTask, type CalendarTask } from "./calendar-types.ts";
 import {
   IMPORT_STORAGE_KEY,
-  isCalendarTask,
   parseStoredImportPayload,
 } from "./import-storage.ts";
+import { isDateString, isRecord } from "./payload.ts";
 import {
   CALENDAR_SOURCE_STORAGE_KEY,
   parseStoredSource,
@@ -49,14 +49,6 @@ export type Subscription = {
   events: CalendarTask[];
 };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function isValidDateString(value: unknown): value is string {
-  return typeof value === "string" && !Number.isNaN(Date.parse(value));
-}
-
 function newSubscriptionId(): string {
   const generated = globalThis.crypto?.randomUUID?.();
   if (generated) return generated;
@@ -69,7 +61,7 @@ export const createSubscriptionId = newSubscriptionId;
 function parseSubscription(value: unknown): Subscription | null {
   if (!isRecord(value)) return null;
   if (typeof value.id !== "string" || !value.id) return null;
-  if (!isValidDateString(value.importedAt)) return null;
+  if (!isDateString(value.importedAt)) return null;
   if (!Array.isArray(value.events)) return null;
   if (!value.events.every(isCalendarTask)) return null;
 

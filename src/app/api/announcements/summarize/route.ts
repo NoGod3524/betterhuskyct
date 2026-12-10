@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { MAX_ANNOUNCEMENT_BODY } from "@/lib/announcements";
 import { clientKey, createRateLimiter } from "@/lib/rate-limit";
+import { isCrossSiteRequest, readJsonBody } from "@/lib/request-body";
 import {
   ModelError,
   providersFromEnv,
@@ -31,6 +32,7 @@ const limiter = createRateLimiter({ windowMs: 60_000, max: 6 });
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const CACHE_MAX_ENTRIES = 500;
 const cache = new Map<string, { summary: string; provider: ProviderId; at: number }>();
+const inFlight = new Map<string, Promise<{ text: string; provider: ProviderId }>>();
 
 function cached(key: string, geminiAllowed: boolean) {
   const entry = cache.get(key);
@@ -49,7 +51,8 @@ function cached(key: string, geminiAllowed: boolean) {
 
 function remember(key: string, summary: string, provider: ProviderId) {
   cache.set(key, { summary, provider, at: Date.now() });
-  while (cache.size > CACHE_MAX_ENTRIES) cache.delete(cache.keys().next().value!);
+  const oldest = cache.keys().next().value;
+  if (cache.size > CACHE_MAX_ENTRIES && oldest !== undefined) cache.delete(oldest);
 }
 
 /** What the page may send. The page trims to fit; this refuses what it would not send. */
@@ -68,7 +71,7 @@ const requestSchema = z.object({
     .max(40),
 });
 
-const MAX_BODY_LENGTH = 100_000;
+const MAX_BODY_BYTES = 100_000;
 
 /** Answers carry a `problem` code, never prose: the page owns the wording. */
 function json(body: unknown, status = 200, headers: Record<string, string> = {}) {
@@ -76,35 +79,34 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
 }
 
 export async function POST(request: Request) {
+  if (isCrossSiteRequest(request)) return json({ problem: "invalid" }, 403);
   const providers = providersFromEnv(process.env);
   if (providers.length === 0) return json({ problem: "not-configured" }, 503);
 
-  const raw = await request.text();
-  if (raw.length > MAX_BODY_LENGTH) return json({ problem: "invalid" }, 413);
-
-  let parsed;
-  try {
-    parsed = requestSchema.safeParse(JSON.parse(raw));
-  } catch {
-    return json({ problem: "invalid" }, 400);
-  }
+  const body = await readJsonBody(request, MAX_BODY_BYTES);
+  if (body.kind === "too-large") return json({ problem: "invalid" }, 413);
+  if (body.kind !== "json") return json({ problem: "invalid" }, 400);
+  const parsed = requestSchema.safeParse(body.value);
   if (!parsed.success) return json({ problem: "invalid" }, 400);
 
   // Vercel's own header; absent elsewhere, which counts as "unknown".
   const country = request.headers.get("x-vercel-ip-country");
   const geminiAllowed = providers.some((provider) => provider.id === "gemini" && provider.servesCountry(country));
-  const key = createHash("sha256").update(JSON.stringify(parsed.data)).digest("hex");
+  const models = providers.map(({ id, model }) => [id, model]);
+  const key = createHash("sha256").update(JSON.stringify([models, parsed.data])).digest("hex");
 
   const hit = cached(key, geminiAllowed);
   if (hit) return json({ summary: hit.summary, provider: hit.provider });
 
-  const limit = limiter(clientKey(request));
-  if (!limit.allowed) {
-    return json({ problem: "rate-limited" }, 429, { "Retry-After": String(limit.retryAfterSeconds) });
-  }
-
-  try {
-    const { text, provider } = await summarizeAnnouncements(parsed.data, {
+  // A regional restriction also applies while a matching request is in flight.
+  const flightKey = `${key}:${geminiAllowed}`;
+  let work = inFlight.get(flightKey);
+  if (!work) {
+    const limit = limiter(clientKey(request));
+    if (!limit.allowed) {
+      return json({ problem: "rate-limited" }, 429, { "Retry-After": String(limit.retryAfterSeconds) });
+    }
+    work = summarizeAnnouncements(parsed.data, {
       providers,
       country,
       // The provider and status only: the announcements themselves are never logged.
@@ -114,8 +116,15 @@ export async function POST(request: Request) {
           problem: error.problem,
           status: error.status,
         }),
-    });
-    remember(key, text, provider);
+    }).then((result) => {
+      remember(key, result.text, result.provider);
+      return result;
+    }).finally(() => { inFlight.delete(flightKey); });
+    inFlight.set(flightKey, work);
+  }
+
+  try {
+    const { text, provider } = await work;
     return json({ summary: text, provider });
   } catch (error) {
     const problem = error instanceof ModelError ? error.problem : "failed";

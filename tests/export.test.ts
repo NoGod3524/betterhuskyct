@@ -79,6 +79,12 @@ test("tasksToCsv returns just the header for an empty task list", () => {
   assert.equal(lines(csv)[0], "Title,Course,Start,End,All day,Location,Completed");
 });
 
+test("formula-like calendar labels are exported as literal text", () => {
+  const csv = tasksToCsv([makeTask({ id: "a", title: "=1+1", course: "  +Math", location: "@Room" })], new Set());
+  assert.match(lines(csv)[1], /^'=1\+1,'  \+Math,/);
+  assert.match(lines(csv)[1], /,'@Room,no$/);
+});
+
 test("exportFileName is zero-padded and sortable", () => {
   assert.equal(
     exportFileName(new Date(2026, 8, 8)),

@@ -74,3 +74,30 @@ test("an error with no message of its own falls back to the caller's wording", a
     message: MESSAGES.failed,
   });
 });
+
+test("successful HTTP responses must match the calendar data contract", async () => {
+  const task = {
+    id: "worksheet", title: "Worksheet", course: null, start: CALENDAR.importedAt,
+    dateKey: null, end: null, allDay: false, location: null,
+  };
+  for (const body of [
+    null, [], { ...CALENDAR, importedAt: "tomorrow" }, { ...CALENDAR, events: {} }, { ...CALENDAR, calendarName: 12 },
+    { ...CALENDAR, events: [{ ...task, start: "" }] },
+    { ...CALENDAR, events: [{ ...task, allDay: true, dateKey: "2026-02-30" }] },
+    { ...CALENDAR, events: [{ ...task, kind: "other" }] },
+  ]) {
+    await assert.rejects(requestCalendarImport({ ics: "calendar" }, MESSAGES, async () => Response.json(body)), {
+      message: MESSAGES.unavailable,
+    });
+  }
+  const legacy = { ...CALENDAR, events: [task] };
+  assert.deepEqual(await requestCalendarImport({ ics: "calendar" }, MESSAGES, async () => Response.json(legacy)), legacy);
+});
+
+test("a non-object or non-string error detail falls back to the localized message", async () => {
+  for (const body of [null, [], { error: {} }, { error: " " }]) {
+    await assert.rejects(requestCalendarImport({ ics: "calendar" }, MESSAGES, async () => Response.json(body, { status: 502 })), {
+      message: MESSAGES.failed,
+    });
+  }
+});

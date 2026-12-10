@@ -3,8 +3,7 @@ import {
   parseAnnouncementCandidates,
   type Announcement,
 } from "./announcements.ts";
-import { isDeadline, type CalendarTask } from "./calendar-types.ts";
-import { isCalendarTask } from "./import-storage.ts";
+import { isCalendarTask, isDeadline, type CalendarTask } from "./calendar-types.ts";
 import { EFFORT_LEVELS, type EffortMap } from "./effort.ts";
 import {
   parseCourseBook,

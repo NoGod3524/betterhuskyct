@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import type { Announcement } from "@/lib/announcements";
 import {
@@ -33,6 +33,7 @@ const CREDIT_KEYS = {
  * Deliberately not persisted: a summary is derived and cheap to remake.
  */
 const made = new Map<string, MadeSummary>();
+const MAX_SESSION_SUMMARIES = 50;
 
 export type SummaryCourse = {
   /** Shown on the button and above the summary. */
@@ -72,12 +73,13 @@ export function AnnouncementSummary({
   announcements: Announcement[];
 }) {
   const [status, setStatus] = useState<Status>({ kind: "idle" });
+  const contents = useMemo(() => summarySignature(announcements, locale), [announcements, locale]);
 
   if (!course) {
     return <p className="mt-4 text-xs text-[var(--muted)]">{t(locale, "summary.pickCourse")}</p>;
   }
 
-  const signature = `${course.modelLabel}\n${summarySignature(announcements, locale)}`;
+  const signature = `${course.modelLabel}\n${contents}`;
   // Pending state for a different set of announcements, or a different
   // language, is not this panel's any more.
   const pending = status.kind !== "idle" && status.signature === signature ? status : null;
@@ -91,13 +93,13 @@ export function AnnouncementSummary({
     try {
       const { text, provider } = await requestSummary(request);
       made.set(signature, { text, provider, included: request.announcements.length, omitted });
-      setStatus({ kind: "idle" });
+      const oldest = made.keys().next().value;
+      if (made.size > MAX_SESSION_SUMMARIES && oldest !== undefined) made.delete(oldest);
+      setStatus((current) => current.kind === "working" && current.signature === signature ? { kind: "idle" } : current);
     } catch (error) {
-      setStatus({
-        kind: "error",
-        problem: error instanceof SummaryError ? error.problem : "failed",
-        signature,
-      });
+      setStatus((current) => current.kind === "working" && current.signature === signature
+        ? { kind: "error", problem: error instanceof SummaryError ? error.problem : "failed", signature }
+        : current);
     }
   }
 
