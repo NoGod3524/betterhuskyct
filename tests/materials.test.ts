@@ -236,6 +236,27 @@ test("a failed material index write does not acknowledge a file or prune the las
   assert.deepEqual(await base.keys(), [FILE_URL]);
 });
 
+test("overlapping helper deliveries keep each source's accepted files", async () => {
+  const store = memoryMaterialsStore();
+  const receive = createMaterialsReceiver({ store });
+  const math = helperWindow();
+  const econ = helperWindow();
+  const from = (helper: ReturnType<typeof helperWindow>, data: unknown) => receive({ source: helper.source, origin: "https://lms.uconn.edu", data });
+  await Promise.all([
+    from(math, message({ kind: "index", index: index([FILE_URL]), sending: 1 })),
+    from(econ, message({ kind: "index", index: index([OTHER_URL], "ECON 1201", "_25_1"), sending: 1 })),
+  ]);
+  await Promise.all([
+    from(math, message({ kind: "file", key: FILE_URL, name: "Math.pdf", type: "application/pdf", blob: new Blob(["%PDF"]) })),
+    from(econ, message({ kind: "file", key: OTHER_URL, name: "Econ.pdf", type: "application/pdf", blob: new Blob(["%PDF"]) })),
+  ]);
+  await Promise.all([from(math, message({ kind: "done", complete: true })), from(econ, message({ kind: "done", complete: true }))]);
+  assert.equal(math.replies[0].message.ok, true);
+  assert.equal(econ.replies[0].message.ok, true);
+  assert.deepEqual(new Set(await store.keys()), new Set([FILE_URL, OTHER_URL]));
+  assert.deepEqual((await store.getIndex())?.courses.map((course) => course.code), ["ECON 1201", "MATH 1070Q"]);
+});
+
 test("an inbound materials index accepts absent optional labels and preserves bounded metadata", () => {
   const envelope = {
     version: 1, updatedAt: index([]).updatedAt, courses: [{ id: "_22_1", files: [], links: [], tools: [] }],

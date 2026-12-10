@@ -103,6 +103,7 @@ export function MaterialsSection({ openStore = openMaterialsStore }: { openStore
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reloadState = useRef({ version: 0 });
   const syllabusRef = useRef<HTMLDivElement>(null);
+  const resetReceiver = useRef<(() => void) | null>(null);
 
   function toggle(key: string, legacy = key) {
     setOpen((current) => {
@@ -182,12 +183,14 @@ export function MaterialsSection({ openStore = openMaterialsStore }: { openStore
         refreshTimer.current = setTimeout(() => void reload(store), state.phase === "receiving" ? 800 : 0);
       },
     });
+    resetReceiver.current = receiver.reset;
     const listener = (event: MessageEvent) => {
       void receiver({ origin: event.origin, data: event.data, source: event.source as Window | null });
     };
     window.addEventListener("message", listener);
     return () => {
       active = false;
+      resetReceiver.current = null;
       window.removeEventListener("message", listener);
       if (refreshTimer.current) clearTimeout(refreshTimer.current);
     };
@@ -283,7 +286,10 @@ export function MaterialsSection({ openStore = openMaterialsStore }: { openStore
   async function clearAll() {
     if (!store || !window.confirm(t(locale, "materials.clearConfirm"))) return;
     try {
-      await enqueue(() => store.clear());
+      await enqueue(async () => {
+        await store.clear();
+        resetReceiver.current?.();
+      });
       setSelection({ landing, id: null });
       setNotice(null);
       await reload(store);

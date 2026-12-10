@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
 import { t } from "../src/lib/i18n.ts";
-import { memoryMaterialsStore, type MaterialsStore } from "../src/lib/materials.ts";
+import { MATERIALS_PROTOCOL, memoryMaterialsStore, type MaterialsStore } from "../src/lib/materials.ts";
 import { installDom } from "./support/dom.ts";
 
 /**
@@ -179,8 +179,36 @@ test("a syllabus link opens its course and takes focus to the syllabus panel", a
   window.location.hash = "#course=_203765_1&section=syllabus";
   const view = await render(await seeded());
   assert.ok(view.text().includes(t("en", "courses.syllabus")));
+  assert.equal(window.document.activeElement?.getAttribute("tabindex"), "-1");
   assert.ok(window.document.activeElement?.textContent?.includes("Syllabus.pdf"));
   assert.ok(!view.text().includes("Section 4.1 PDF.pdf"));
   await view.unmount();
   window.location.hash = "";
+});
+
+test("clearing materials revokes an in-flight delivery before late files arrive", async () => {
+  const store = await seeded();
+  const index = await store.getIndex();
+  const view = await render(store);
+  const replies: unknown[] = [];
+  const source = { postMessage(reply: unknown) { replies.push(reply); } };
+  const send = (body: Record<string, unknown>) => act(async () => {
+    window.dispatchEvent(new window.MessageEvent("message", {
+      origin: "https://lms.uconn.edu", source: source as never, data: { protocol: MATERIALS_PROTOCOL, ...body },
+    }));
+  });
+  await send({ kind: "index", index, sending: 1 });
+  const browser = window as unknown as { confirm: () => boolean };
+  const confirm = browser.confirm;
+  browser.confirm = () => true;
+  try {
+    await view.click(t("en", "materials.clear"));
+  } finally {
+    browser.confirm = confirm;
+  }
+  await send({ kind: "file", key: MISSING_URL, name: "Syllabus.pdf", type: "application/pdf", blob: new Blob(["%PDF"]) });
+  assert.deepEqual(replies, [{ protocol: MATERIALS_PROTOCOL, kind: "stored", key: MISSING_URL, ok: false }]);
+  assert.deepEqual(await store.keys(), []);
+  assert.equal(await store.getIndex(), null);
+  await view.unmount();
 });

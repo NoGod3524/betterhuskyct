@@ -591,17 +591,18 @@ function appTab(window: Window) {
   const store = memoryMaterialsStore();
   const receive = createMaterialsReceiver({ store });
   const posted: Array<{ kind: unknown; origin: string }> = [];
+  const source = {
+    postMessage(reply: unknown) {
+      window.dispatchEvent(new window.MessageEvent("message", { data: reply, origin: "https://betterhuskyct.vercel.app" }));
+    },
+  };
   const target = {
     postMessage(message: unknown, origin: string) {
       posted.push({ kind: (message as { kind?: unknown }).kind, origin });
       void receive({
         origin: "https://lms.uconn.edu",
         data: message,
-        source: {
-          postMessage(reply: unknown) {
-            window.dispatchEvent(new window.MessageEvent("message", { data: reply, origin: "https://betterhuskyct.vercel.app" }));
-          },
-        },
+        source,
       });
     },
   };

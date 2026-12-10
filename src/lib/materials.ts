@@ -370,14 +370,15 @@ export function createMaterialsReceiver(options: {
 }) {
   const now = options.now ?? (() => new Date());
   const enqueue = options.enqueue ?? createSerialQueue();
-  let acceptedKeys: Set<string> | null = null;
+  let transfers = new WeakMap<Source, { keys: Set<string>; stored: number; failed: number }>();
+  let visibleSource: Source | null = null;
   let state: ReceiveState = { phase: "idle", expected: 0, stored: 0, failed: 0 };
   const update = (patch: Partial<ReceiveState>) => {
     state = { ...state, ...patch };
     options.onChange?.(state);
   };
 
-  return async function receive(event: MaterialsEvent): Promise<void> {
+  async function receive(event: MaterialsEvent): Promise<void> {
     if (!HUSKYCT_ORIGINS.has(event.origin) || !event.source) return;
     const source = event.source;
     const reply = (payload: Record<string, unknown>) => {
@@ -393,32 +394,38 @@ export function createMaterialsReceiver(options: {
     if (!message && !invalidIndex) return;
     await enqueue(async () => {
       if (!message) {
-        acceptedKeys = null;
+        transfers.delete(source);
+        visibleSource = source;
         update({ phase: "failed" });
         return;
       }
 
+      const transfer = transfers.get(source);
       try {
         switch (message.kind) {
           case "hello":
             reply({ kind: "ready", have: await options.store.keys() });
             if (state.phase !== "connected" && state.phase !== "receiving") {
+              visibleSource = source;
               update({ phase: "connected", expected: 0, stored: 0, failed: 0 });
             }
             return;
           case "index": {
-            acceptedKeys = null;
+            transfers.delete(source);
+            visibleSource = source;
             const merged = mergeMaterialsIndex(await options.store.getIndex(), message.index);
             await options.store.putIndex(merged);
             const savedKeys = new Set(merged.courses.flatMap((course) => course.files.map((file) => file.key)));
-            acceptedKeys = new Set(message.index.courses.flatMap((course) => course.files.map((file) => file.key)).filter((key) => savedKeys.has(key)));
+            const keys = new Set(message.index.courses.flatMap((course) => course.files.map((file) => file.key)).filter((key) => savedKeys.has(key)));
+            transfers.set(source, { keys, stored: 0, failed: 0 });
             update({ phase: "receiving", expected: message.sending, stored: 0, failed: 0 });
             return;
           }
           case "file":
-            if (!acceptedKeys?.has(message.key)) {
+            if (!transfer?.keys.has(message.key)) {
               reply({ kind: "stored", key: message.key, ok: false });
-              update({ failed: state.failed + 1 });
+              if (transfer) transfer.failed++;
+              if (source === visibleSource && transfer) update({ failed: transfer.failed });
               return;
             }
             await options.store.putFile({
@@ -426,24 +433,37 @@ export function createMaterialsReceiver(options: {
               size: message.blob.size, blob: message.blob, savedAt: now().toISOString(),
             });
             reply({ kind: "stored", key: message.key, ok: true });
-            update({ stored: state.stored + 1 });
+            transfer.stored++;
+            if (source === visibleSource) update({ stored: transfer.stored });
             return;
           case "done":
-            if (!acceptedKeys) return;
-            if (message.complete && state.failed === 0) await pruneMaterials(options.store);
-            update({ phase: "done" });
+            if (!transfer) return;
+            if (message.complete) {
+              transfers.delete(source);
+              if (transfer.failed === 0) await pruneMaterials(options.store);
+            }
+            if (source === visibleSource) update({ phase: "done" });
             return;
         }
       } catch {
         if (message.kind === "file") {
           reply({ kind: "stored", key: message.key, ok: false });
-          update({ failed: state.failed + 1 });
-        } else {
+          if (transfer) transfer.failed++;
+          if (source === visibleSource && transfer) update({ failed: transfer.failed });
+        } else if (source === visibleSource || !visibleSource) {
           update({ phase: "failed" });
         }
       }
     });
-  };
+  }
+
+  return Object.assign(receive, {
+    reset() {
+      transfers = new WeakMap();
+      visibleSource = null;
+      update({ phase: "idle", expected: 0, stored: 0, failed: 0 });
+    },
+  });
 }
 
 // --- importing a folder -----------------------------------------------------------------
