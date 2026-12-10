@@ -12,6 +12,7 @@ import {
   mergeGrades,
   parseStoredGrades,
   parseGradesMessage,
+  parseGradesSnapshot,
   summarizeCourse,
   type GradeItem,
   type GradesSnapshot,
@@ -96,6 +97,25 @@ test("anything else from another page is dropped whole", () => {
   for (const data of bad) assert.equal(parseGradesMessage(data), null, JSON.stringify(data).slice(0, 90));
 });
 
+test("missing optional gradebook fields read as unknown and repeated row IDs count once", () => {
+  const value = { version: 1, takenAt: "2026-09-28T18:00:00.000Z", courses: [{ id: "_4_1", items: [
+    { id: "_31_1", title: "Quiz", earned: 8, possible: 10 },
+    { id: "_31_1", title: "Quiz", earned: 8, possible: 10 },
+    { id: "_32_1", title: "TBD" },
+  ] }] };
+  const parsed = parseGradesSnapshot(value);
+  assert.ok(parsed);
+  assert.equal(parsed.term, null);
+  assert.equal(parsed.courses[0].code, null);
+  assert.deepEqual(parsed.courses[0].items, [scored("_31_1", "Quiz", 8, 10), unscored("_32_1", "TBD", null)]);
+});
+
+test("a stored archive can grow across terms beyond the inbound per-message course limit", () => {
+  const archive = snapshot(Array.from({ length: 61 }, (_, index) => [`TEST ${1000 + index}`, `_${index + 1}_1`]));
+  assert.equal(parseGradesSnapshot(archive), null);
+  assert.equal(parseStoredGrades(archive)?.courses.length, 61);
+});
+
 // --- reading the numbers ------------------------------------------------------------
 
 test("the total counts scores out of some points, and nothing else", () => {
@@ -154,6 +174,30 @@ test("two courses with one code are two courses, and a reading of one keeps the 
     ["_201693_1", 9],
     ["_201694_1", 5],
   ]);
+});
+
+test("a late packet cannot replace its newer course and can still add an otherwise missing course", () => {
+  const previous = snapshot([["MATH 1070Q", "_11_1"]]);
+  const next = { ...snapshot([["MATH 1070Q", "_11_1"]]), takenAt: "2027-01-25T18:00:00.000Z", term: "Spring 2027" };
+  next.courses[0].items = [scored("_1_1", "Quiz", 100, 100)];
+  const updated = mergeGrades(previous, next);
+  assert.equal(mergeGrades(updated, previous), updated);
+  const older = snapshot([["MATH 1070Q", "_11_1"], ["ECON 1201", "_12_1"]]);
+  const merged = mergeGrades(updated, older);
+  assert.equal(merged.takenAt, next.takenAt);
+  assert.equal(merged.term, "Spring 2027");
+  assert.deepEqual(merged.courses.map((course) => [course.id, course.term, course.items[0].earned]), [
+    ["_12_1", "Fall 2026", 81.3], ["_11_1", "Spring 2027", 100],
+  ]);
+  assert.deepEqual(parseStoredGrades(merged), merged);
+});
+
+test("a newer course reading without a code or term preserves existing provenance", () => {
+  const current = snapshot();
+  const courses = current.courses.map((course) => ({ ...course, code: null }));
+  const merged = mergeGrades(current, { ...current, term: null, takenAt: "2026-09-30T18:00:00.000Z", courses });
+  assert.equal(merged.courses[0].code, current.courses[0].code);
+  assert.equal(merged.courses[0].term, current.term);
 });
 
 // --- what changed since you last looked -----------------------------------------------------
@@ -387,4 +431,41 @@ test("a second reading merges into the first", async () => {
   await receive({ origin, data: message({ kind: "grades", grades: snapshot([["MATH 1070Q", "_203765_1"]]) }), source: helper.source });
 
   assert.deepEqual((await store.get())?.courses.map((course) => course.code), ["ECON 1201", "MATH 1070Q"]);
+});
+
+test("concurrent deliveries serialize read-merge-write and preserve both courses", async () => {
+  const base = memoryGradesStore();
+  const firstWrite = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let writes = 0;
+  const receive = createGradesReceiver({ store: { ...base, put: async (next) => {
+    if (++writes === 1) {
+      firstWrite.resolve();
+      await release.promise;
+    }
+    await base.put(next);
+  } } });
+  const from = (grades: GradesSnapshot) => receive({
+    origin: "https://lms.uconn.edu", data: message({ kind: "grades", grades }), source: { postMessage() {} },
+  });
+  const one = from(snapshot());
+  await firstWrite.promise;
+  const two = from(snapshot([["ECON 1201", "_198430_1"]]));
+  release.resolve();
+  await Promise.all([one, two]);
+  assert.deepEqual((await base.get())?.courses.map((course) => course.code), ["ECON 1201", "MATH 1070Q"]);
+});
+
+test("a malformed delivery reports failure without replacing saved grades", async () => {
+  const store = memoryGradesStore();
+  const saved = snapshot();
+  await store.put(saved);
+  const replies: unknown[] = [];
+  await createGradesReceiver({ store })({
+    origin: "https://lms.uconn.edu",
+    data: message({ kind: "grades", grades: { ...saved, courses: [{ id: "_9_1" }] } }),
+    source: { postMessage: (reply) => { replies.push(reply); } },
+  });
+  assert.deepEqual(replies, [message({ kind: "stored", ok: false })]);
+  assert.equal(await store.get(), saved);
 });

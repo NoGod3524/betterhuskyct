@@ -13,8 +13,9 @@ export async function openGradesStore(): Promise<GradesStore> {
   storage.getItem(STORAGE_KEY);
   return {
     get: async () => {
+      const raw = storage.getItem(STORAGE_KEY);
       try {
-        return parseStoredGrades(JSON.parse(storage.getItem(STORAGE_KEY) || "null"));
+        return parseStoredGrades(JSON.parse(raw || "null"));
       } catch {
         return null;
       }

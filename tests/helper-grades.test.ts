@@ -122,7 +122,7 @@ const TITLES: Record<string, string> = {
   [SOCI]: "Gradebook / SOCI-1501-Race, Class, and Gender-SEC005-1268",
 };
 
-type Trouble = { neverLoads?: string[]; noSecondPage?: boolean };
+type Trouble = { neverLoads?: string[]; noSecondPage?: boolean; malformedRow?: boolean };
 
 function fakeHuskyct(window: Window, visited: string[], trouble: Trouble = {}) {
   const main = window.document.querySelector("main")!;
@@ -143,7 +143,9 @@ function fakeHuskyct(window: Window, visited: string[], trouble: Trouble = {}) {
     else if (grades && trouble.neverLoads?.includes(grades[1])) render(`<p>${path}</p>`);
     else if (grades && grades[1] === MATH) render(mathPage(1), TITLES[MATH]);
     else if (grades && grades[1] === ECON) render(ECON_PAGE, TITLES[ECON]);
-    else if (grades && grades[1] === SOCI) render(SOCI_PAGE, TITLES[SOCI]);
+    else if (grades && grades[1] === SOCI) {
+      render(SOCI_PAGE + (trouble.malformedRow ? '<div data-grade-id="_4003_1"></div>' : ""), TITLES[SOCI]);
+    }
     else render(`<p>${path}</p>`);
   });
 
@@ -292,6 +294,14 @@ test("stopping keeps what was read so far", async () => {
 
   assert.equal(manifest.stopped, true);
   assert.deepEqual(manifest.courses.map((course) => course.code), ["MATH 1070Q"]);
+});
+
+test("an incomplete grade row marks the course skipped and leaves other courses deliverable", async () => {
+  const { helper } = openHuskyct({ malformedRow: true });
+  const manifest = plain(await helper.collectGrades(FAST));
+  assert.equal(manifest.courses.find((course) => course.id === SOCI)?.skipped, true);
+  const sent = parseGradesSnapshot(plain(helper.gradesSnapshotFrom(manifest)));
+  assert.deepEqual(sent?.courses.map((course) => course.code), ["MATH 1070Q", "ECON 1201"]);
 });
 
 // --- into BetterHuskyCT ------------------------------------------------------------------

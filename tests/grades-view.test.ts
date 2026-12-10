@@ -216,6 +216,43 @@ test("marking them seen removes the banner and badges, and keeps the grades", as
   await view.unmount();
 });
 
+test("marking the displayed changes seen keeps later scores and unread changes", async () => {
+  const store = await seededWithChanges([CHANGED, GRADED]);
+  const view = await render(store);
+  const changedAgain = { ...CHANGED, at: "2026-09-29T18:00:00.000Z" };
+  await store.put({
+    ...READING,
+    takenAt: changedAgain.at,
+    courses: READING.courses.map((course) => ({
+      ...course, items: course.items.map((item) => item.id === CHANGED.itemId ? { ...item, earned: 110 } : item),
+    })),
+    changes: [changedAgain, GRADED],
+  });
+
+  await view.click(t("en", "grades.markSeen"));
+
+  assert.deepEqual((await store.get())?.changes, [changedAgain]);
+  assert.ok(view.text().includes("110 / 100"));
+  await view.unmount();
+});
+
+test("a failed acknowledgement keeps the visible grades available for retry", async () => {
+  const original = await seededWithChanges([CHANGED]);
+  let attempts = 0;
+  const store = { ...original, put: async (...args: Parameters<GradesStore["put"]>) => {
+    if (++attempts === 1) throw new Error("Quota");
+    await original.put(...args);
+  } };
+  const view = await render(store);
+  await view.click(t("en", "grades.markSeen"));
+  assert.ok(view.text().includes(t("en", "grades.unavailable")));
+  assert.ok(view.text().includes("105 / 100"));
+  await view.click(t("en", "grades.markSeen"));
+  assert.equal((await original.get())?.changes, undefined);
+  assert.ok(!view.text().includes(t("en", "grades.unavailable")));
+  await view.unmount();
+});
+
 test("two readings through the page: the second shows what moved", async () => {
   const store = memoryGradesStore();
   const view = await render(store);

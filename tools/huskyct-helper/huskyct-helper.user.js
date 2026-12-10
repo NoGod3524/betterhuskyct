@@ -1794,18 +1794,21 @@
 
     const items = [];
     const seen = new Set();
+    let complete = true;
     for (let pages = 1; ; pages++) {
       await rowsSettled(opts);
       const rows = [...document.querySelectorAll(GRADE_ROWS)];
       for (const row of rows) {
         const item = readGradeRow(row);
-        if (item && !seen.has(item.id)) {
+        if (!item) {
+          complete = false;
+        } else if (!seen.has(item.id)) {
           seen.add(item.id);
           items.push(item);
         }
       }
       const next = document.querySelector(GRADE_NEXT);
-      if (!next || next.disabled) return { items, complete: true };
+      if (!next || next.disabled) return { items, complete };
       if (pages >= MAX_GRADE_PAGES) return { items, complete: false };
       const onThisPage = new Set(rows.map((row) => row.getAttribute("data-grade-id")));
       next.click();
