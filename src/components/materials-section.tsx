@@ -19,21 +19,25 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { t } from "@/lib/i18n";
 import {
   createMaterialsReceiver,
+  describeMaterialFile,
   folderTree,
   foldersIn,
   formatBytes,
   huskyctCourseUrl,
   importMaterialsFolder,
+  materialPreviewType,
+  materialsCourseKey,
   parseLinksPage,
   type DirectoryHandle,
   type FolderNode,
+  type MaterialFileDetails,
   type MaterialFileRef,
   type MaterialsIndex,
   type MaterialsStore,
   type ReceiveState,
-  type StoredFile,
 } from "@/lib/materials";
 import { openMaterialsStore } from "@/lib/materials-store";
+import { createSerialQueue } from "@/lib/serial-queue";
 
 type Picker = (options?: { id?: string; mode?: "read" | "readwrite" }) => Promise<DirectoryHandle>;
 
@@ -77,7 +81,7 @@ export function MaterialsSection({ openStore = openMaterialsStore }: { openStore
   const { locale } = useCalendar();
   const [store, setStore] = useState<MaterialsStore | null>(null);
   const [index, setIndex] = useState<MaterialsIndex | null>(null);
-  const [files, setFiles] = useState<Map<string, StoredFile>>(new Map());
+  const [files, setFiles] = useState<Map<string, MaterialFileDetails>>(new Map());
   const [receive, setReceive] = useState<ReceiveState>({ phase: "idle", expected: 0, stored: 0, failed: 0 });
   const [courseFilter, setCourseFilter] = useState<string | null>(null);
   // Read once, on the first render in the browser. Nothing depends on it until
@@ -90,12 +94,16 @@ export function MaterialsSection({ openStore = openMaterialsStore }: { openStore
   // False until the saved index has been read once, so the empty state is not
   // shown for a frame to someone who has courses.
   const [ready, setReady] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [enqueue] = useState(createSerialQueue);
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reloadState = useRef({ version: 0 });
 
-  function toggle(key: string) {
+  function toggle(key: string, legacy = key) {
     setOpen((current) => {
       const next = new Set(current);
-      if (next.has(key)) next.delete(key);
+      next.delete(legacy);
+      if (current.has(key) || current.has(legacy)) next.delete(key);
       else next.add(key);
       writeOpen(next);
       return next;
@@ -103,22 +111,36 @@ export function MaterialsSection({ openStore = openMaterialsStore }: { openStore
   }
 
   const reload = useCallback(async (from: MaterialsStore) => {
-    const [nextIndex, stored] = await Promise.all([from.getIndex(), from.files()]);
-    setIndex(nextIndex);
-    setFiles(new Map(stored.map((file) => [file.key, file])));
+    const state = reloadState.current;
+    const version = ++state.version;
     try {
-      const estimate = await navigator.storage?.estimate?.();
-      setUsage(estimate?.usage ?? null);
+      const [nextIndex, stored] = await enqueue(() => Promise.all([
+        from.getIndex(), from.fileDetails ? from.fileDetails() : from.files().then((items) => items.map(describeMaterialFile)),
+      ]));
+      if (version !== state.version) return;
+      setIndex(nextIndex);
+      setFiles(new Map(stored.map((file) => [file.key, file])));
+      setUnavailable(false);
     } catch {
-      setUsage(null);
+      if (version === state.version) setUnavailable(true);
+      return;
     }
-  }, []);
+
+    const estimate = await navigator.storage?.estimate?.().catch(() => null);
+    if (version === state.version) setUsage(estimate?.usage ?? null);
+  }, [enqueue]);
 
   useEffect(() => {
     let cancelled = false;
+    const state = reloadState.current;
+    let connection: MaterialsStore | null = null;
     openStore()
       .then(async (opened) => {
-        if (cancelled) return;
+        if (cancelled) {
+          opened.close?.();
+          return;
+        }
+        connection = opened;
         setStore(opened);
         await reload(opened);
         if (!cancelled) setReady(true);
@@ -130,6 +152,8 @@ export function MaterialsSection({ openStore = openMaterialsStore }: { openStore
       });
     return () => {
       cancelled = true;
+      state.version++;
+      connection?.close?.();
     };
   }, [openStore, reload]);
 
@@ -137,17 +161,20 @@ export function MaterialsSection({ openStore = openMaterialsStore }: { openStore
   // a long page dozens of times, so it waits for a pause between files.
   useEffect(() => {
     if (!store) return;
+    let active = true;
     const receiver = createMaterialsReceiver({
       store,
+      enqueue,
       onChange: (state) => {
+        if (!active) return;
         setReceive(state);
-        if (state.phase === "receiving") {
+        if (state.phase === "receiving" && state.stored === 0 && state.failed === 0) {
           // Asked once: a store the browser may clear under pressure is not a
           // place to keep a term's files.
           navigator.storage?.persist?.().catch(() => undefined);
         }
         if (refreshTimer.current) clearTimeout(refreshTimer.current);
-        refreshTimer.current = setTimeout(() => void reload(store), state.phase === "done" ? 0 : 800);
+        refreshTimer.current = setTimeout(() => void reload(store), state.phase === "receiving" ? 800 : 0);
       },
     });
     const listener = (event: MessageEvent) => {
@@ -155,22 +182,25 @@ export function MaterialsSection({ openStore = openMaterialsStore }: { openStore
     };
     window.addEventListener("message", listener);
     return () => {
+      active = false;
       window.removeEventListener("message", listener);
       if (refreshTimer.current) clearTimeout(refreshTimer.current);
     };
-  }, [store, reload]);
+  }, [store, reload, enqueue]);
 
   const courses = useMemo(() => index?.courses ?? [], [index]);
-  const shown = courseFilter ? courses.filter((course) => course.id === courseFilter) : courses;
+  const activeFilter = courses.some((course) => materialsCourseKey(course) === courseFilter) ? courseFilter : null;
+  const shown = activeFilter ? courses.filter((course) => materialsCourseKey(course) === activeFilter) : courses;
   const picker = typeof window !== "undefined" ? (window as unknown as { showDirectoryPicker?: Picker }).showDirectoryPicker : undefined;
 
   /** Every course and group on the page, for "Expand all". */
   const everyKey = useMemo(() => {
     const keys: string[] = [];
     for (const course of courses) {
-      keys.push(courseKeyOf(course.id));
-      for (const folder of foldersIn(folderTree(course.files))) keys.push(groupKeyOf(course.id, folder.path.join("/")));
-      for (const section of ["videos", "links", "tools"]) keys.push(groupKeyOf(course.id, "#" + section));
+      const id = materialsCourseKey(course);
+      keys.push(courseKeyOf(id));
+      for (const folder of foldersIn(folderTree(course.files))) keys.push(groupKeyOf(id, folder.path.join("/")));
+      for (const section of ["videos", "links", "tools"]) keys.push(groupKeyOf(id, "#" + section));
     }
     return keys;
   }, [courses]);
@@ -187,49 +217,69 @@ export function MaterialsSection({ openStore = openMaterialsStore }: { openStore
     return { fileCount, received };
   }, [courses, files]);
 
-  function openFile(file: StoredFile, download: boolean) {
-    const url = URL.createObjectURL(file.blob);
-    if (download) {
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = file.name;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-    } else {
-      window.open(url, "_blank", "noopener");
+  async function openFile(key: string, download: boolean) {
+    if (!store) return;
+    try {
+      const file = await store.getFile(key);
+      if (!file) {
+        await reload(store);
+        return;
+      }
+      const type = download ? "application/octet-stream" : materialPreviewType(file.name);
+      if (!type) return;
+      const url = URL.createObjectURL(file.blob.slice(0, file.blob.size, type));
+      if (download) {
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = file.name;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+      } else {
+        window.open(url, "_blank", "noopener");
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      setUnavailable(true);
     }
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
 
   async function importFolder() {
-    if (!store || !picker) return;
+    if (!store || !picker || importing) return;
+    setImporting(true);
     let root: DirectoryHandle;
     try {
-      root = await picker({ id: "huskyct-materials", mode: "read" });
+      root = await picker.call(window, { id: "huskyct-materials", mode: "read" });
     } catch {
+      setImporting(false);
       return;
     }
     setNotice(t(locale, "materials.importing", { count: 0 }));
     try {
-      const result = await importMaterialsFolder(root, store, {
+      const result = await enqueue(() => importMaterialsFolder(root, store, {
         onProgress: (count) => setNotice(t(locale, "materials.importing", { count })),
         parseLinks: (html) => parseLinksPage(html, (source) => new DOMParser().parseFromString(source, "text/html")),
-      });
+      }));
       navigator.storage?.persist?.().catch(() => undefined);
       setNotice(t(locale, "materials.imported", result));
     } catch {
       setNotice(t(locale, "materials.importFailed"));
+    } finally {
+      setImporting(false);
     }
     await reload(store);
   }
 
   async function clearAll() {
     if (!store || !window.confirm(t(locale, "materials.clearConfirm"))) return;
-    await store.clear();
-    setCourseFilter(null);
-    setNotice(null);
-    await reload(store);
+    try {
+      await enqueue(() => store.clear());
+      setCourseFilter(null);
+      setNotice(null);
+      await reload(store);
+    } catch {
+      setUnavailable(true);
+    }
   }
 
   return (
@@ -247,6 +297,7 @@ export function MaterialsSection({ openStore = openMaterialsStore }: { openStore
             <button
               type="button"
               onClick={importFolder}
+              disabled={importing}
               className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--c-cdd9e6)] bg-[var(--surface)] px-3 text-sm font-semibold text-[var(--c-4e647b)] transition hover:border-[var(--c-9fb7d1)] hover:text-[var(--c-244e7a)]"
             >
               <FolderInput size={15} aria-hidden />
@@ -257,6 +308,7 @@ export function MaterialsSection({ openStore = openMaterialsStore }: { openStore
             <button
               type="button"
               onClick={clearAll}
+              disabled={importing}
               className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--c-cdd9e6)] bg-[var(--surface)] px-3 text-sm font-semibold text-[var(--c-4e647b)] transition hover:border-[var(--c-9fb7d1)] hover:text-[var(--c-244e7a)]"
             >
               <Trash2 size={15} aria-hidden />
@@ -275,13 +327,15 @@ export function MaterialsSection({ openStore = openMaterialsStore }: { openStore
           {t(locale, "materials.received", { stored: receive.stored })}
           {receive.failed ? t(locale, "materials.receivedFailed", { count: receive.failed }) : ""}
         </p>
+      ) : receive.phase === "failed" ? (
+        <p className="mt-4 text-sm text-[var(--c-b3412e)]" role="status">{t(locale, "materials.transferFailed")}</p>
       ) : null}
       {notice ? (
         <p className="mt-4 rounded-xl bg-[var(--c-f4f7fb)] px-4 py-3 text-sm text-[var(--c-31506f)]" role="status">
           {notice}
         </p>
       ) : null}
-      {unavailable ? <p className="mt-4 text-sm text-[var(--c-b3412e)]">{t(locale, "materials.unavailable")}</p> : null}
+      {unavailable ? <p className="mt-4 text-sm text-[var(--c-b3412e)]" role="status">{t(locale, "materials.unavailable")}</p> : null}
 
       {!ready ? (
         <ListSkeleton label={t(locale, "common.loading")} />
@@ -296,15 +350,16 @@ export function MaterialsSection({ openStore = openMaterialsStore }: { openStore
       ) : (
         <>
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            <Chip active={courseFilter === null} onClick={() => setCourseFilter(null)}>
+            <Chip active={activeFilter === null} onClick={() => setCourseFilter(null)}>
               {t(locale, "materials.allCourses")}
             </Chip>
-            {courses.map((course) => (
-              <Chip key={course.id} active={courseFilter === course.id} onClick={() => setCourseFilter(course.id)}>
+            {courses.map((course) => {
+              const id = materialsCourseKey(course);
+              return <Chip key={id} active={activeFilter === id} onClick={() => setCourseFilter(id)}>
                 {course.code ?? course.id}
                 <span className="opacity-70">{course.files.length}</span>
-              </Chip>
-            ))}
+              </Chip>;
+            })}
             <span className="text-xs text-[var(--muted)]">
               {t(locale, "materials.summary", { received: counts.received, files: counts.fileCount })}
               {usage !== null ? " · " + t(locale, "materials.usage", { used: formatBytes(usage) }) : ""}
@@ -321,22 +376,27 @@ export function MaterialsSection({ openStore = openMaterialsStore }: { openStore
 
           <div className="mt-4 space-y-3">
             {shown.map((course) => {
+              const id = materialsCourseKey(course);
               const outline = huskyctCourseUrl(course);
               const videos = course.links.filter((link) => link.kind === "video");
               const links = course.links.filter((link) => link.kind === "link");
-              const courseKey = courseKeyOf(course.id);
+              const courseKey = courseKeyOf(id);
+              const legacyCourseKey = courseKeyOf(course.id);
               // Picking a course with its chip is asking to see it.
-              const courseOpen = open.has(courseKey) || courseFilter === course.id;
+              const courseOpen = open.has(courseKey) || open.has(legacyCourseKey) || activeFilter === id;
               const missing = course.files.filter((file) => !files.has(file.key)).length;
-              const group = (name: string) => groupKeyOf(course.id, name);
+              const group = (name: string) => groupKeyOf(id, name);
+              const legacyGroup = (name: string) => groupKeyOf(course.id, name);
+              const groupOpen = (name: string) => open.has(group(name)) || open.has(legacyGroup(name));
+              const toggleGroup = (name: string) => toggle(group(name), legacyGroup(name));
               return (
                 <article
-                  key={course.id}
+                  key={id}
                   className="rounded-[20px] border border-[var(--line)] bg-[var(--surface)] shadow-[0_8px_30px_rgba(31,58,92,0.05)]"
                 >
                   <Toggle
                     open={courseOpen}
-                    onToggle={() => toggle(courseKey)}
+                    onToggle={() => toggle(courseKey, legacyCourseKey)}
                     className="w-full px-5 py-4"
                     title={<span className="font-display text-lg font-semibold text-[var(--c-172b41)]">{course.code ?? course.id}</span>}
                     detail={
@@ -352,8 +412,8 @@ export function MaterialsSection({ openStore = openMaterialsStore }: { openStore
                     <div className="rise-in border-t border-[var(--c-eef2f6)] px-5 pb-4">
                       <FolderView
                         node={folderTree(course.files)}
-                        isOpen={(folder) => open.has(group(folder.path.join("/")))}
-                        onToggle={(folder) => toggle(group(folder.path.join("/")))}
+                        isOpen={(folder) => groupOpen(folder.path.join("/"))}
+                        onToggle={(folder) => toggleGroup(folder.path.join("/"))}
                         renderFile={(ref) => {
                           const file = files.get(ref.key);
                           return (
@@ -365,8 +425,10 @@ export function MaterialsSection({ openStore = openMaterialsStore }: { openStore
                               </span>
                               {file ? (
                                 <span className="flex shrink-0 gap-1.5">
-                                  <SmallButton onClick={() => openFile(file, false)}>{t(locale, "materials.open")}</SmallButton>
-                                  <SmallButton onClick={() => openFile(file, true)} label={t(locale, "materials.download")}>
+                                  {materialPreviewType(file.name) ? (
+                                    <SmallButton onClick={() => void openFile(file.key, false)}>{t(locale, "materials.open")}</SmallButton>
+                                  ) : null}
+                                  <SmallButton onClick={() => void openFile(file.key, true)} label={t(locale, "materials.download")}>
                                     <Download size={14} aria-hidden />
                                   </SmallButton>
                                 </span>
@@ -381,22 +443,22 @@ export function MaterialsSection({ openStore = openMaterialsStore }: { openStore
                       <LinkGroup
                         heading={t(locale, "materials.videos")}
                         items={videos}
-                        open={open.has(group("#videos"))}
-                        onToggle={() => toggle(group("#videos"))}
+                        open={groupOpen("#videos")}
+                        onToggle={() => toggleGroup("#videos")}
                         icon={<PlayCircle size={15} className="shrink-0 text-[var(--c-6b7f94)]" aria-hidden />}
                       />
                       <LinkGroup
                         heading={t(locale, "materials.links")}
                         items={links}
-                        open={open.has(group("#links"))}
-                        onToggle={() => toggle(group("#links"))}
+                        open={groupOpen("#links")}
+                        onToggle={() => toggleGroup("#links")}
                         icon={<ExternalLink size={15} className="shrink-0 text-[var(--c-6b7f94)]" aria-hidden />}
                       />
                       <LinkGroup
                         heading={t(locale, "materials.tools")}
                         items={course.tools.map((tool) => ({ ...tool, url: tool.url ?? outline }))}
-                        open={open.has(group("#tools"))}
-                        onToggle={() => toggle(group("#tools"))}
+                        open={groupOpen("#tools")}
+                        onToggle={() => toggleGroup("#tools")}
                         icon={<Wrench size={15} className="shrink-0 text-[var(--c-6b7f94)]" aria-hidden />}
                       />
                     </div>

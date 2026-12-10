@@ -71,6 +71,7 @@ async function render(store: MaterialsStore | null) {
     [...container.querySelectorAll("button")].find((b) => (b.textContent ?? "").includes(label));
   return {
     text: () => container.textContent ?? "",
+    buttons: () => Array.from(container.querySelectorAll("button")),
     click: async (label: string) => {
       const target = button(label);
       assert.ok(target, `no button "${label}"`);
@@ -157,5 +158,18 @@ test("while the saved courses are being read the page shows placeholders, not th
 test("with nothing stored, the page says how to get materials here", async () => {
   const view = await render(null);
   assert.ok(view.text().includes(t("en", "materials.emptyTitle")));
+  await view.unmount();
+});
+
+test("file listings use metadata and active file types remain available for download", async () => {
+  window.localStorage.clear();
+  const base = await seeded();
+  await base.putFile({ key: MISSING_URL, name: "Reading.html", type: "text/html", size: 7, blob: new Blob(["Reading"]), savedAt: "2026-09-27T12:00:00.000Z" });
+  const view = await render({ ...base, files: async () => assert.fail("listing requested all the blobs") });
+  await view.click("MATH 1070Q" + t("en", "materials.courseSummary", { files: 2, videos: 1, links: 1 }).slice(0, 5));
+
+  assert.ok(view.text().includes("Reading.html"));
+  assert.ok(view.buttons().some((button) => button.getAttribute("aria-label") === t("en", "materials.download")));
+  assert.ok(!view.buttons().some((button) => button.textContent === t("en", "materials.open")));
   await view.unmount();
 });

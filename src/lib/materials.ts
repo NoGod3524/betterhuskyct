@@ -17,11 +17,15 @@
  * is stored, and a message that does not fit is dropped whole.
  */
 
+import { HUSKYCT_ORIGINS, isHuskyctId } from "./huskyct.ts";
+import { isDateString, isRecord } from "./payload.ts";
+import { createSerialQueue, type SerialQueue } from "./serial-queue.ts";
+
 /** Bumped only if the messages change shape; both sides check it. */
 export const MATERIALS_PROTOCOL = "betterhuskyct/materials@1";
 
 /** The only pages allowed to send materials: HuskyCT's own. */
-export const HUSKYCT_ORIGINS: ReadonlySet<string> = new Set(["https://lms.uconn.edu", "https://huskyct.uconn.edu"]);
+export { HUSKYCT_ORIGINS };
 
 const MAX_COURSES = 60;
 const MAX_ITEMS_PER_COURSE = 3000;
@@ -52,6 +56,8 @@ export type MaterialsCourse = {
   files: MaterialFileRef[];
   links: MaterialLink[];
   tools: MaterialTool[];
+  term?: string | null;
+  updatedAt?: string;
 };
 
 export type MaterialsIndex = {
@@ -70,6 +76,12 @@ export type StoredFile = {
   savedAt: string;
 };
 
+export type MaterialFileDetails = Pick<StoredFile, "key" | "name" | "type" | "size">;
+
+export function describeMaterialFile({ key, name, type, size }: StoredFile): MaterialFileDetails {
+  return { key, name, type, size };
+}
+
 export type IncomingMessage =
   | { kind: "hello" }
   | { kind: "index"; index: MaterialsIndex; sending: number }
@@ -77,10 +89,6 @@ export type IncomingMessage =
   | { kind: "done"; complete: boolean };
 
 // --- checking what arrives -------------------------------------------------------
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function text(value: unknown, limit = MAX_TEXT): string | null {
   return typeof value === "string" && value.length > 0 && value.length <= limit ? value : null;
@@ -123,17 +131,18 @@ export function isToolLaunchUrl(value: unknown): value is string {
     const url = new URL(value);
     return (
       HUSKYCT_ORIGINS.has(url.origin) &&
+      !url.username && !url.password &&
       url.pathname === TOOL_LAUNCH_PATH &&
-      /^_\d+_\d+$/.test(url.searchParams.get("course_id") ?? "") &&
-      /^_\d+_\d+$/.test(url.searchParams.get("content_id") ?? "")
+      isHuskyctId(url.searchParams.get("course_id")) &&
+      isHuskyctId(url.searchParams.get("content_id"))
     );
   } catch {
     return false;
   }
 }
 
-function list<T>(value: unknown, read: (item: unknown) => T | null): T[] | null {
-  if (!Array.isArray(value) || value.length > MAX_ITEMS_PER_COURSE) return null;
+function list<T>(value: unknown, read: (item: unknown) => T | null, limit: number): T[] | null {
+  if (!Array.isArray(value) || value.length > limit) return null;
   const items: T[] = [];
   for (const item of value) {
     const parsed = read(item);
@@ -143,50 +152,69 @@ function list<T>(value: unknown, read: (item: unknown) => T | null): T[] | null 
   return items;
 }
 
-function readCourse(value: unknown): MaterialsCourse | null {
+function readCourse(value: unknown, stored: boolean): MaterialsCourse | null {
   if (!isRecord(value)) return null;
-  const id = text(value.id, 100);
-  const code = value.code === null ? null : text(value.code, 40);
-  if (!id || (value.code !== null && code === null)) return null;
+  const id = text(value.id, stored ? 400 : 100);
+  const rawCode = value.code ?? null;
+  const code = text(rawCode, stored ? 400 : 40);
+  if (!id || (rawCode !== null && code === null)) return null;
+  const limit = stored ? Number.POSITIVE_INFINITY : MAX_ITEMS_PER_COURSE;
 
   const files = list(value.files, (item) => {
     if (!isRecord(item)) return null;
     const title = text(item.title);
     const at = path(item.path);
-    return isMaterialKey(item.key) && title && at ? { key: item.key, path: at, title } : null;
-  });
+    const key = item.key;
+    const validKey = isMaterialKey(key) || (stored && typeof key === "string" && key.startsWith("folder:") && !key.includes("\u0000"));
+    return validKey && title && at ? { key, path: at, title } : null;
+  }, limit);
   const links = list(value.links, (item): MaterialLink | null => {
     if (!isRecord(item)) return null;
     const title = text(item.title);
     const at = path(item.path);
     const kind = item.kind === "video" ? "video" : item.kind === "link" ? "link" : null;
     return title && at && kind && isWebUrl(item.url) ? { path: at, title, url: item.url, kind } : null;
-  });
+  }, limit);
   const tools = list(value.tools, (item) => {
     if (!isRecord(item)) return null;
     const title = text(item.title);
     const at = path(item.path);
     if (!title || !at) return null;
     return item.url !== undefined && isToolLaunchUrl(item.url) ? { path: at, title, url: item.url } : { path: at, title };
-  });
+  }, limit);
   if (!files || !links || !tools) return null;
-  return { id, code, files, links, tools };
+  const term = value.term === null ? null : text(value.term, 60) ?? undefined;
+  const updatedAt = text(value.updatedAt, 40);
+  return {
+    id, code, files, links, tools,
+    ...(stored && term !== undefined ? { term } : {}),
+    ...(stored && isDateString(updatedAt) ? { updatedAt } : {}),
+  };
+}
+
+function readIndex(value: unknown, stored: boolean): MaterialsIndex | null {
+  if (!isRecord(value) || value.version !== 1) return null;
+  if (!Array.isArray(value.courses) || (!stored && value.courses.length > MAX_COURSES)) return null;
+  const courses: MaterialsCourse[] = [];
+  for (const course of value.courses) {
+    const parsed = readCourse(course, stored);
+    if (parsed) courses.push(parsed);
+    else if (!stored) return null;
+  }
+  const rawTerm = value.term ?? null;
+  const term = text(rawTerm, 60);
+  if (rawTerm !== null && term === null) return null;
+  const updatedAt = text(value.updatedAt, 40);
+  if (!isDateString(updatedAt)) return null;
+  return { version: 1, term, updatedAt, courses };
 }
 
 export function parseMaterialsIndex(value: unknown): MaterialsIndex | null {
-  if (!isRecord(value) || value.version !== 1) return null;
-  if (!Array.isArray(value.courses) || value.courses.length > MAX_COURSES) return null;
-  const courses: MaterialsCourse[] = [];
-  for (const course of value.courses) {
-    const parsed = readCourse(course);
-    if (!parsed) return null;
-    courses.push(parsed);
-  }
-  const term = value.term === null ? null : text(value.term, 60);
-  if (value.term !== null && term === null) return null;
-  const updatedAt = text(value.updatedAt, 40);
-  if (!updatedAt || Number.isNaN(Date.parse(updatedAt))) return null;
-  return { version: 1, term, updatedAt, courses };
+  return readIndex(value, false);
+}
+
+export function parseStoredMaterialsIndex(value: unknown): MaterialsIndex | null {
+  return readIndex(value, true);
 }
 
 /**
@@ -224,12 +252,14 @@ export function parseMaterialsMessage(data: unknown): IncomingMessage | null {
 export type MaterialsStore = {
   keys(): Promise<string[]>;
   files(): Promise<StoredFile[]>;
+  fileDetails?(): Promise<MaterialFileDetails[]>;
   getFile(key: string): Promise<StoredFile | null>;
   putFile(file: StoredFile): Promise<void>;
   deleteFile(key: string): Promise<void>;
   getIndex(): Promise<MaterialsIndex | null>;
   putIndex(index: MaterialsIndex): Promise<void>;
   clear(): Promise<void>;
+  close?(): void;
 };
 
 export function memoryMaterialsStore(): MaterialsStore {
@@ -238,6 +268,7 @@ export function memoryMaterialsStore(): MaterialsStore {
   return {
     keys: async () => [...files.keys()],
     files: async () => [...files.values()],
+    fileDetails: async () => [...files.values()].map(describeMaterialFile),
     getFile: async (key) => files.get(key) ?? null,
     putFile: async (file) => {
       files.set(file.key, file);
@@ -262,19 +293,39 @@ export function memoryMaterialsStore(): MaterialsStore {
  * course, never empties the others.
  */
 export function mergeMaterialsIndex(current: MaterialsIndex | null, incoming: MaterialsIndex): MaterialsIndex {
-  const incomingKeys = new Set(incoming.courses.map(courseKey));
-  const kept = (current?.courses ?? []).filter((course) => !incomingKeys.has(courseKey(course)));
+  if (!current) {
+    return { ...incoming, courses: [...incoming.courses].sort(compareCourses) };
+  }
+  const courses = new Map(current.courses.map((course) => {
+    const saved = withMaterialProvenance(course, current);
+    return [materialsCourseKey(saved), saved];
+  }));
+  for (const course of incoming.courses) {
+    const reading = withMaterialProvenance(course, incoming);
+    const key = materialsCourseKey(reading);
+    const previous = courses.get(key);
+    if (previous?.updatedAt && Date.parse(reading.updatedAt) < Date.parse(previous.updatedAt)) continue;
+    courses.set(key, { ...reading, code: reading.code ?? previous?.code ?? null, term: reading.term ?? previous?.term ?? null });
+  }
+  const newest = Date.parse(incoming.updatedAt) >= Date.parse(current.updatedAt);
   return {
     version: 1,
-    term: incoming.term ?? current?.term ?? null,
-    updatedAt: incoming.updatedAt,
-    courses: [...incoming.courses, ...kept].sort((a, b) => (a.code ?? a.id).localeCompare(b.code ?? b.id)),
+    term: newest ? incoming.term ?? current.term : current.term,
+    updatedAt: newest ? incoming.updatedAt : current.updatedAt,
+    courses: [...courses.values()].sort(compareCourses),
   };
 }
 
-/** A course is the same course by its code when it has one, else by its id. */
-function courseKey(course: MaterialsCourse): string {
-  return course.code ? "code:" + course.code.toUpperCase() : "id:" + course.id;
+function withMaterialProvenance(course: MaterialsCourse, index: MaterialsIndex): MaterialsCourse & { updatedAt: string } {
+  return { ...course, term: course.term === undefined ? index.term : course.term, updatedAt: course.updatedAt ?? index.updatedAt };
+}
+
+export function materialsCourseKey(course: MaterialsCourse): string {
+  return isHuskyctId(course.id) || !course.term ? course.id : `term:${JSON.stringify([course.id, course.term])}`;
+}
+
+function compareCourses(a: MaterialsCourse, b: MaterialsCourse): number {
+  return (a.code ?? a.id).localeCompare(b.code ?? b.id) || materialsCourseKey(a).localeCompare(materialsCourseKey(b));
 }
 
 /** Stored files no course lists any more — removed by the instructor, or superseded. */
@@ -294,7 +345,7 @@ export async function pruneMaterials(store: MaterialsStore): Promise<number> {
 // --- receiving from the helper ------------------------------------------------------
 
 export type ReceiveState = {
-  phase: "idle" | "connected" | "receiving" | "done";
+  phase: "idle" | "connected" | "receiving" | "done" | "failed";
   expected: number;
   stored: number;
   failed: number;
@@ -315,8 +366,11 @@ export function createMaterialsReceiver(options: {
   store: MaterialsStore;
   now?: () => Date;
   onChange?: (state: ReceiveState) => void;
+  enqueue?: SerialQueue;
 }) {
   const now = options.now ?? (() => new Date());
+  const enqueue = options.enqueue ?? createSerialQueue();
+  let acceptedKeys: Set<string> | null = null;
   let state: ReceiveState = { phase: "idle", expected: 0, stored: 0, failed: 0 };
   const update = (patch: Partial<ReceiveState>) => {
     state = { ...state, ...patch };
@@ -325,43 +379,70 @@ export function createMaterialsReceiver(options: {
 
   return async function receive(event: MaterialsEvent): Promise<void> {
     if (!HUSKYCT_ORIGINS.has(event.origin) || !event.source) return;
-    const message = parseMaterialsMessage(event.data);
-    if (!message) return;
     const source = event.source;
-    const reply = (payload: Record<string, unknown>) =>
-      source.postMessage({ protocol: MATERIALS_PROTOCOL, ...payload }, event.origin);
+    const reply = (payload: Record<string, unknown>) => {
+      try {
+        source.postMessage({ protocol: MATERIALS_PROTOCOL, ...payload }, event.origin);
+      } catch {
+        // The helper may close before storage is ready.
+      }
+    };
 
-    switch (message.kind) {
-      case "hello":
-        reply({ kind: "ready", have: await options.store.keys() });
-        if (state.phase === "idle" || state.phase === "done") update({ phase: "connected", expected: 0, stored: 0, failed: 0 });
+    const message = parseMaterialsMessage(event.data);
+    const invalidIndex = !message && isRecord(event.data) && event.data.protocol === MATERIALS_PROTOCOL && event.data.kind === "index";
+    if (!message && !invalidIndex) return;
+    await enqueue(async () => {
+      if (!message) {
+        acceptedKeys = null;
+        update({ phase: "failed" });
         return;
-      case "index":
-        await options.store.putIndex(mergeMaterialsIndex(await options.store.getIndex(), message.index));
-        update({ phase: "receiving", expected: message.sending, stored: 0, failed: 0 });
-        return;
-      case "file":
-        try {
-          await options.store.putFile({
-            key: message.key,
-            name: message.name,
-            type: message.type,
-            size: message.blob.size,
-            blob: message.blob,
-            savedAt: now().toISOString(),
-          });
-          reply({ kind: "stored", key: message.key, ok: true });
-          update({ stored: state.stored + 1 });
-        } catch {
+      }
+
+      try {
+        switch (message.kind) {
+          case "hello":
+            reply({ kind: "ready", have: await options.store.keys() });
+            if (state.phase !== "connected" && state.phase !== "receiving") {
+              update({ phase: "connected", expected: 0, stored: 0, failed: 0 });
+            }
+            return;
+          case "index": {
+            acceptedKeys = null;
+            const merged = mergeMaterialsIndex(await options.store.getIndex(), message.index);
+            await options.store.putIndex(merged);
+            const savedKeys = new Set(merged.courses.flatMap((course) => course.files.map((file) => file.key)));
+            acceptedKeys = new Set(message.index.courses.flatMap((course) => course.files.map((file) => file.key)).filter((key) => savedKeys.has(key)));
+            update({ phase: "receiving", expected: message.sending, stored: 0, failed: 0 });
+            return;
+          }
+          case "file":
+            if (!acceptedKeys?.has(message.key)) {
+              reply({ kind: "stored", key: message.key, ok: false });
+              update({ failed: state.failed + 1 });
+              return;
+            }
+            await options.store.putFile({
+              key: message.key, name: message.name, type: message.type,
+              size: message.blob.size, blob: message.blob, savedAt: now().toISOString(),
+            });
+            reply({ kind: "stored", key: message.key, ok: true });
+            update({ stored: state.stored + 1 });
+            return;
+          case "done":
+            if (!acceptedKeys) return;
+            if (message.complete && state.failed === 0) await pruneMaterials(options.store);
+            update({ phase: "done" });
+            return;
+        }
+      } catch {
+        if (message.kind === "file") {
           reply({ kind: "stored", key: message.key, ok: false });
           update({ failed: state.failed + 1 });
+        } else {
+          update({ phase: "failed" });
         }
-        return;
-      case "done":
-        if (message.complete) await pruneMaterials(options.store);
-        update({ phase: "done" });
-        return;
-    }
+      }
+    });
   };
 }
 
@@ -399,6 +480,13 @@ export function typeForName(name: string): string {
   return TYPES[extension] ?? "application/octet-stream";
 }
 
+const INLINE_TYPES = new Set(["application/pdf", "image/png", "image/jpeg", "text/plain"]);
+
+export function materialPreviewType(name: string): string | null {
+  const type = typeForName(name);
+  return INLINE_TYPES.has(type) ? type : null;
+}
+
 /**
  * The folder the helper saved into, read back: `HuskyCT <term>/<course>/<the
  * course's own folders>/<file>`. The student may pick the term folder, or the
@@ -425,7 +513,8 @@ export async function importMaterialsFolder(
   const courses: MaterialsCourse[] = [];
   let termLabel: string | null = null;
   for (const term of terms) {
-    termLabel = /^HuskyCT (.+)$/.exec(term.name)?.[1] ?? termLabel;
+    const courseTerm = /^HuskyCT (.+)$/.exec(term.name)?.[1] ?? null;
+    termLabel = courseTerm ?? termLabel;
     let links: LinksByCourse = {};
     for await (const [name, entry] of term.entries()) {
       if (entry.kind === "file" && LINKS_PAGES.test(name) && options.parseLinks) {
@@ -434,7 +523,7 @@ export async function importMaterialsFolder(
     }
     for await (const [courseName, entry] of term.entries()) {
       if (entry.kind !== "directory") continue;
-      const course: MaterialsCourse = { id: courseName, code: courseName, files: [], links: [], tools: [] };
+      const course: MaterialsCourse = { id: courseName, code: courseName, files: [], links: [], tools: [], term: courseTerm };
       for await (const found of walkFiles(entry, [])) {
         const key = "folder:" + [term.name, courseName, ...found.path, found.name].join("/");
         const file = await found.handle.getFile();
@@ -577,5 +666,5 @@ export function formatBytes(bytes: number): string {
 
 /** HuskyCT's page for a course, when its id is HuskyCT's. */
 export function huskyctCourseUrl(course: MaterialsCourse): string | null {
-  return /^_\d+_\d+$/.test(course.id) ? `https://lms.uconn.edu/ultra/courses/${course.id}/outline` : null;
+  return isHuskyctId(course.id) ? `https://lms.uconn.edu/ultra/courses/${course.id}/outline` : null;
 }

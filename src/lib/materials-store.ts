@@ -1,4 +1,5 @@
-import type { MaterialsIndex, MaterialsStore, StoredFile } from "@/lib/materials";
+import { describeMaterialFile, parseStoredMaterialsIndex, type MaterialFileDetails, type MaterialsStore, type StoredFile } from "@/lib/materials";
+import { isRecord } from "@/lib/payload";
 
 /**
  * The materials store in IndexedDB, which holds files as Blobs and can hold a
@@ -26,35 +27,64 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(FILES)) db.createObjectStore(FILES, { keyPath: "key" });
       if (!db.objectStoreNames.contains(META)) db.createObjectStore(META, { keyPath: "id" });
     };
-    open.onsuccess = () => resolve(open.result);
+    open.onsuccess = () => {
+      const db = open.result;
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
     open.onerror = () => reject(open.error);
+  });
+}
+
+function transactionDone(transaction: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error ?? new Error("Material storage transaction aborted"));
+  });
+}
+
+function describeFiles(store: IDBObjectStore): Promise<MaterialFileDetails[]> {
+  return new Promise((resolve, reject) => {
+    const details: MaterialFileDetails[] = [];
+    const request = store.openCursor();
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) {
+        resolve(details);
+        return;
+      }
+      details.push(describeMaterialFile(cursor.value as StoredFile));
+      cursor.continue();
+    };
   });
 }
 
 export async function openMaterialsStore(): Promise<MaterialsStore> {
   const db = await openDatabase();
-  const store = (name: string, mode: IDBTransactionMode) => db.transaction(name, mode).objectStore(name);
+  const read = (name: string) => db.transaction(name, "readonly").objectStore(name);
+  function write(stores: string | string[], operation: (transaction: IDBTransaction) => void) {
+    const transaction = db.transaction(stores, "readwrite");
+    operation(transaction);
+    return transactionDone(transaction);
+  }
 
   return {
-    keys: async () => (await promised(store(FILES, "readonly").getAllKeys())).map(String),
-    files: async () => (await promised(store(FILES, "readonly").getAll())) as StoredFile[],
-    getFile: async (key) => ((await promised(store(FILES, "readonly").get(key))) as StoredFile | undefined) ?? null,
-    putFile: async (file) => {
-      await promised(store(FILES, "readwrite").put(file));
-    },
-    deleteFile: async (key) => {
-      await promised(store(FILES, "readwrite").delete(key));
-    },
+    keys: async () => (await promised(read(FILES).getAllKeys())).map(String),
+    files: async () => (await promised(read(FILES).getAll())) as StoredFile[],
+    fileDetails: () => describeFiles(read(FILES)),
+    getFile: async (key) => ((await promised(read(FILES).get(key))) as StoredFile | undefined) ?? null,
+    putFile: (file) => write(FILES, (transaction) => { transaction.objectStore(FILES).put(file); }),
+    deleteFile: (key) => write(FILES, (transaction) => { transaction.objectStore(FILES).delete(key); }),
     getIndex: async () => {
-      const row = (await promised(store(META, "readonly").get(INDEX_ID))) as { index?: MaterialsIndex } | undefined;
-      return row?.index ?? null;
+      const row: unknown = await promised(read(META).get(INDEX_ID));
+      return isRecord(row) ? parseStoredMaterialsIndex(row.index) : null;
     },
-    putIndex: async (index) => {
-      await promised(store(META, "readwrite").put({ id: INDEX_ID, index }));
-    },
-    clear: async () => {
-      await promised(store(FILES, "readwrite").clear());
-      await promised(store(META, "readwrite").clear());
-    },
+    putIndex: (index) => write(META, (transaction) => { transaction.objectStore(META).put({ id: INDEX_ID, index }); }),
+    clear: () => write([FILES, META], (transaction) => {
+      transaction.objectStore(FILES).clear();
+      transaction.objectStore(META).clear();
+    }),
+    close: () => db.close(),
   };
 }

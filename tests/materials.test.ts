@@ -13,10 +13,13 @@ import {
   huskyctCourseUrl,
   importMaterialsFolder,
   isToolLaunchUrl,
+  materialPreviewType,
+  materialsCourseKey,
   memoryMaterialsStore,
   mergeMaterialsIndex,
   parseLinksPage,
   parseMaterialsMessage,
+  parseStoredMaterialsIndex,
   type DirectoryHandle,
   type FileHandle,
   type MaterialsIndex,
@@ -197,6 +200,71 @@ test("a newer delivery replaces its own courses and keeps the rest", () => {
   ]);
 });
 
+test("same-code course sections and their original terms survive later deliveries", () => {
+  const fall = index([FILE_URL], "MATH 1070Q", "_23_1");
+  const spring = { ...index([OTHER_URL], "MATH 1070Q", "_24_1"), term: "Spring 2027", updatedAt: "2027-01-20T12:00:00.000Z" };
+  const saved = mergeMaterialsIndex(fall, spring);
+  assert.deepEqual(saved.courses.map((course) => [course.id, course.term]), [["_23_1", "Fall 2026"], ["_24_1", "Spring 2027"]]);
+  assert.deepEqual(parseStoredMaterialsIndex(saved), saved);
+});
+
+test("a stale material index keeps the newer files and timestamp", () => {
+  const first = index([FILE_URL]);
+  const second = { ...index([OTHER_URL]), updatedAt: "2026-09-29T12:00:00.000Z" };
+  const stale = mergeMaterialsIndex(mergeMaterialsIndex(first, second), first);
+  assert.equal(stale.updatedAt, second.updatedAt);
+  assert.deepEqual(stale.courses[0].files.map((file) => file.key), [OTHER_URL]);
+});
+
+test("a failed material index write does not acknowledge a file or prune the last good copy", async () => {
+  const base = memoryMaterialsStore();
+  await base.putIndex(index([FILE_URL]));
+  const file = { key: FILE_URL, name: "Syllabus.pdf", type: "application/pdf", size: 4, blob: new Blob(["%PDF"]), savedAt: index([]).updatedAt };
+  await base.putFile(file);
+  const phases: string[] = [];
+  const store = { ...base, putIndex: async () => { throw new Error("Quota"); } };
+  const receive = createMaterialsReceiver({ store, onChange: (state) => phases.push(state.phase) });
+  const helper = helperWindow();
+  const from = (data: unknown) => receive({ origin: "https://lms.uconn.edu", source: helper.source, data });
+
+  await from(message({ kind: "index", index: index([OTHER_URL]), sending: 1 }));
+  await from(message({ kind: "file", key: OTHER_URL, name: "Week 2.pdf", type: "", blob: new Blob(["%PDF"]) }));
+  await from(message({ kind: "done", complete: true }));
+
+  assert.equal(helper.replies[0].message.ok, false);
+  assert.ok(phases.includes("failed"));
+  assert.deepEqual(await base.keys(), [FILE_URL]);
+});
+
+test("an inbound materials index accepts absent optional labels and preserves bounded metadata", () => {
+  const envelope = {
+    version: 1, updatedAt: index([]).updatedAt, courses: [{ id: "_22_1", files: [], links: [], tools: [] }],
+  };
+  const read = parseMaterialsMessage(message({ kind: "index", index: envelope, sending: 0 }));
+  assert.equal(read?.kind, "index");
+  if (read?.kind === "index") {
+    assert.equal(read.index.term, null);
+    assert.equal(read.index.courses[0].code, null);
+  }
+});
+
+test("saved folder metadata accepts long local paths and skips only a corrupt course", () => {
+  const key = `folder:${"X".repeat(1000)}/Syllabus.pdf`;
+  const saved = index([]);
+  const courses = [{ id: "broken" }, { ...saved.courses[0], files: [{ key, title: "Syllabus.pdf", path: [] }] }];
+  const restored = parseStoredMaterialsIndex({ ...saved, courses });
+  assert.equal(restored?.courses.length, 1);
+  assert.equal(restored?.courses[0].files[0].key, key);
+});
+
+test("only passive document types are eligible for inline viewing", () => {
+  assert.equal(materialPreviewType("Reading.PDF"), "application/pdf");
+  assert.equal(materialPreviewType("Notes.txt"), "text/plain");
+  assert.equal(materialPreviewType("Syllabus.html"), null);
+  assert.equal(materialPreviewType("Diagram.svg"), null);
+  assert.equal(materialPreviewType("Lecture.pptx"), null);
+});
+
 // --- a saved folder ------------------------------------------------------------------------
 
 function dir(name: string, children: Array<DirectoryHandle | FileHandle>): DirectoryHandle {
@@ -211,6 +279,20 @@ function dir(name: string, children: Array<DirectoryHandle | FileHandle>): Direc
 function file(name: string, content: string, type = ""): FileHandle {
   return { kind: "file", name, getFile: async () => new Blob([content], { type }) };
 }
+
+test("a folder holding two terms keeps same-named courses addressable independently", async () => {
+  const folder = dir("Exports", [
+    dir("HuskyCT Fall 2026", [dir("MATH 1070Q", [file("Syllabus.pdf", "%PDF fall")])]),
+    dir("HuskyCT Spring 2027", [dir("MATH 1070Q", [file("Syllabus.pdf", "%PDF spring")])]),
+  ]);
+  const store = memoryMaterialsStore();
+  await importMaterialsFolder(folder, store);
+  const list = (await store.getIndex())?.courses ?? [];
+  assert.deepEqual(list.map((course) => course.term).sort(), ["Fall 2026", "Spring 2027"]);
+  assert.equal(new Set(list.map(materialsCourseKey)).size, 2);
+  await importMaterialsFolder(folder, store);
+  assert.equal((await store.getIndex())?.courses.length, 2);
+});
 
 function parseHtml(html: string) {
   const window = new Window();
