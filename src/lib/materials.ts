@@ -257,10 +257,12 @@ export type MaterialsStore = {
   getFile(key: string): Promise<StoredFile | null>;
   putFile(file: StoredFile): Promise<void>;
   deleteFile(key: string): Promise<void>;
+  /** Remove unlisted blobs against a single consistent directory snapshot. */
+  prune?(): Promise<number>;
   getIndex(): Promise<MaterialsIndex | null>;
   putIndex(index: MaterialsIndex): Promise<void>;
   /** Merge against the current index inside its IndexedDB transaction. */
-  mergeIndex?(index: MaterialsIndex, replace?: boolean): Promise<void>;
+  mergeIndex?(index: MaterialsIndex, replace?: boolean, deliveryId?: string): Promise<void>;
   /** Retry file notices committed with the index but not yet delivered to the change log. */
   flushChanges?(): Promise<void>;
   receiveBackground?(index: MaterialsIndex, history: ChangesStore, report?: ReadReport): Promise<void>;
@@ -310,7 +312,9 @@ export function materialsCourseKey(course: MaterialsCourse): string {
 
 /** Stored files no course lists any more — removed by the instructor, or superseded. */
 export async function pruneMaterials(store: MaterialsStore): Promise<number> {
+  if (store.prune) return store.prune();
   const index = await store.getIndex();
+  if (!index) return 0;
   const wanted = new Set((index?.courses ?? []).flatMap((course) => course.files.map((file) => file.key)));
   let removed = 0;
   for (const key of await store.keys()) {
@@ -351,7 +355,7 @@ export function createMaterialsReceiver(options: {
 }) {
   const now = options.now ?? (() => new Date());
   let state: ReceiveState = { phase: "idle", expected: 0, stored: 0, failed: 0 };
-  type Delivery = { index: MaterialsIndex; revision: number; expected: number; stored: number; failed: number };
+  type Delivery = { id: string; index: MaterialsIndex; revision: number; expected: number; stored: number; failed: number };
   const deliveries = new WeakMap<Source, Delivery>();
   const courseRevisions = new Map<string, number>();
   let revision = 0;
@@ -393,9 +397,10 @@ export function createMaterialsReceiver(options: {
       case "index": {
         // A tab can close before `done`. Keep old entries visible until the whole delivery succeeds.
         deliveries.delete(source);
-        if (options.store.mergeIndex) await options.store.mergeIndex(message.index, false);
+        const id = crypto.getRandomValues(new Uint32Array(4)).join("-");
+        if (options.store.mergeIndex) await options.store.mergeIndex(message.index, false, id);
         else await options.store.putIndex(mergeMaterialsIndex(await options.store.getIndex(), message.index, false));
-        const next = { index: message.index, revision: ++revision, expected: message.sending, stored: 0, failed: 0 };
+        const next = { id, index: message.index, revision: ++revision, expected: message.sending, stored: 0, failed: 0 };
         deliveries.set(source, next);
         for (const course of message.index.courses) courseRevisions.set(materialsCourseKey(course), next.revision);
         update({ phase: "receiving", expected: message.sending, stored: 0, failed: 0 });
@@ -425,7 +430,7 @@ export function createMaterialsReceiver(options: {
           const courses = delivery.index.courses.filter((course) => courseRevisions.get(materialsCourseKey(course)) === delivery.revision);
           const have = new Set(await options.store.keys());
           if (courses.length && courses.every((course) => course.files.every((file) => have.has(file.key)))) {
-            if (options.store.mergeIndex) await options.store.mergeIndex({ ...delivery.index, courses });
+            if (options.store.mergeIndex) await options.store.mergeIndex({ ...delivery.index, courses }, true, delivery.id);
             else await options.store.putIndex(mergeMaterialsIndex(await options.store.getIndex(), { ...delivery.index, courses }));
             await pruneMaterials(options.store);
           }

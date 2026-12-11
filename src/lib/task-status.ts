@@ -122,9 +122,9 @@ export function autoDoneTasks(
 /** Tasks the student says are *not* done although HuskyCT's gradebook looks as if they are. */
 export const REOPENED_STORAGE_KEY = "huskypilot.reopened.v1";
 
-export function restoreReopened(storage: Pick<Storage, "getItem">): Set<string> {
+export function restoreReopened(storage: Pick<Storage, "getItem"> | null): Set<string> {
   try {
-    const parsed: unknown = JSON.parse(storage.getItem(REOPENED_STORAGE_KEY) || "null");
+    const parsed: unknown = JSON.parse(storage?.getItem(REOPENED_STORAGE_KEY) || "null");
     if (!Array.isArray(parsed)) return new Set();
     return new Set(parsed.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length < 500).slice(0, 2000));
   } catch {
@@ -173,9 +173,9 @@ export function parseDoneReason(value: unknown): DoneReason | null {
   return typeof value === "string" && (REASONS as ReadonlyArray<string>).includes(value) ? (value as DoneReason) : null;
 }
 
-export function restoreSyncedDone(storage: Pick<Storage, "getItem">): Map<string, DoneReason> {
+export function restoreSyncedDone(storage: Pick<Storage, "getItem"> | null): Map<string, DoneReason> {
   try {
-    const parsed: unknown = JSON.parse(storage.getItem(SYNCED_DONE_STORAGE_KEY) || "null");
+    const parsed: unknown = JSON.parse(storage?.getItem(SYNCED_DONE_STORAGE_KEY) || "null");
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return new Map();
     return doneMapFrom(Object.entries(parsed));
   } catch {

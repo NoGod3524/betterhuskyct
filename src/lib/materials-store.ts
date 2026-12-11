@@ -1,4 +1,4 @@
-import { mergeMaterialsIndex, type MaterialsIndex, type MaterialsStore, type StoredFile } from "@/lib/materials";
+import { materialsCourseKey, mergeMaterialsIndex, type MaterialsIndex, type MaterialsStore, type StoredFile } from "@/lib/materials";
 import { CHANGES_CHANGED, CHANGES_KEY, parseChanges, saveChanges, withChangesLock } from "@/lib/changes";
 import { adoptMaterialChanges, flushMaterialChanges, recordMaterialChanges, type MaterialsChangeOutbox } from "@/lib/materials-changes";
 import { historyForSource } from "./background-sync.ts";
@@ -40,7 +40,11 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(FILES)) db.createObjectStore(FILES, { keyPath: "key" });
       if (!db.objectStoreNames.contains(META)) db.createObjectStore(META, { keyPath: "id" });
     };
-    open.onsuccess = () => resolve(open.result);
+    open.onsuccess = () => {
+      const db = open.result;
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
     open.onerror = () => reject(open.error);
   });
 }
@@ -78,21 +82,34 @@ export async function openMaterialsStore(): Promise<MaterialsStore> {
     return work;
   };
 
-  const writeIndex = async (incoming: MaterialsIndex, replace?: boolean, history?: ChangesStore, flush = true, report?: ReadReport) => {
+  const writeIndex = async (incoming: MaterialsIndex, { replace, history, report, deliveryId }: {
+    replace?: boolean; history?: ChangesStore; report?: ReadReport; deliveryId?: string;
+  } = {}) => {
     const transaction = db.transaction(META, "readwrite");
     const meta = transaction.objectStore(META);
     const saved = committed(transaction);
     const update = Promise.all([promised(meta.get(INDEX_ID)), promised(meta.get(CHANGES_ID))])
-      .then(([row, outbox]: [{ index?: MaterialsIndex } | undefined, unknown]) => {
+      .then(([row, outbox]: [{ index?: MaterialsIndex; deliveries?: Record<string, string> } | undefined, unknown]) => {
         const previous = row?.index ?? null;
         const older = history && previous && Date.parse(previous.updatedAt) > Date.parse(incoming.updatedAt);
         const candidate = history ? { ...incoming, updatedAt: older ? previous.updatedAt : incoming.updatedAt,
           courses: incoming.courses.filter(course => !previous?.courses.some(saved => saved.id === course.id)
             || (!older && (!report || report.courses.some(status => status.id === course.id && status.files)))),
-        } : incoming;
+        } : { ...incoming };
+        // An older tab's "done" may arrive after another tab has started the same course.
+        const deliveries = replace === undefined ? {} : { ...row?.deliveries };
+        if (deliveryId && replace) {
+          candidate.courses = candidate.courses.filter(course => deliveries[materialsCourseKey(course)] === deliveryId);
+          if (!candidate.courses.length) return;
+        }
+        for (const course of candidate.courses) {
+          const key = materialsCourseKey(course);
+          if (deliveryId && !replace) deliveries[key] = deliveryId;
+          else delete deliveries[key];
+        }
         const index = replace === undefined ? candidate : mergeMaterialsIndex(previous, candidate, replace);
         const changes = history ? adoptMaterialChanges(previous, index, outbox, historyForSource(history, "materials").entries, new Date()) : recordMaterialChanges(previous, index, outbox, new Date());
-        meta.put({ id: INDEX_ID, index });
+        meta.put({ id: INDEX_ID, index, deliveries });
         meta.put({ id: CHANGES_ID, ...changes });
       })
       .catch((error: unknown) => {
@@ -101,10 +118,7 @@ export async function openMaterialsStore(): Promise<MaterialsStore> {
       });
     // Request success alone does not guarantee that the index and its outbox committed.
     await Promise.all([update, saved]);
-    if (flush) {
-      if (history) await flushChanges();
-      else void flushChanges().catch(() => undefined);
-    }
+    if (!history) void flushChanges().catch(() => undefined);
   };
 
   return {
@@ -112,20 +126,42 @@ export async function openMaterialsStore(): Promise<MaterialsStore> {
     files: async () => (await promised(store(FILES, "readonly").getAll())) as StoredFile[],
     getFile: async (key) => ((await promised(store(FILES, "readonly").get(key))) as StoredFile | undefined) ?? null,
     putFile: async (file) => {
-      await promised(store(FILES, "readwrite").put(file));
+      const transaction = db.transaction(FILES, "readwrite");
+      transaction.objectStore(FILES).put(file);
+      await committed(transaction);
     },
     deleteFile: async (key) => {
-      await promised(store(FILES, "readwrite").delete(key));
+      const transaction = db.transaction(FILES, "readwrite");
+      transaction.objectStore(FILES).delete(key);
+      await committed(transaction);
+    },
+    prune: async () => {
+      const transaction = db.transaction([META, FILES], "readwrite");
+      const files = transaction.objectStore(FILES);
+      const saved = committed(transaction);
+      const remove = Promise.all([
+        promised(transaction.objectStore(META).get(INDEX_ID)),
+        promised(files.getAllKeys()),
+      ]).then(([row, keys]) => {
+        const index: MaterialsIndex | undefined = row?.index;
+        if (!index) return 0;
+        const wanted = new Set(index.courses.flatMap(course => course.files.map(file => file.key)));
+        const orphaned = keys.filter(key => !wanted.has(String(key)));
+        for (const key of orphaned) files.delete(key);
+        return orphaned.length;
+      });
+      const [count] = await Promise.all([remove, saved]);
+      return count;
     },
     getIndex: async () => {
       const row = (await promised(store(META, "readonly").get(INDEX_ID))) as { index?: MaterialsIndex } | undefined;
       return row?.index ?? null;
     },
     putIndex: (index) => writeIndex(index),
-    mergeIndex: (index, replace = true) => writeIndex(index, replace),
+    mergeIndex: (index, replace = true, deliveryId) => writeIndex(index, { replace, deliveryId }),
     flushChanges,
     receiveBackground: async (index, history, report) => {
-      await withChangesLock(() => writeIndex(index, false, history, false, report));
+      await withChangesLock(() => writeIndex(index, { replace: false, history, report }));
       await flushChanges();
     },
     clear: async () => {

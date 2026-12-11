@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { readRequestText, RequestBodyError } from "../src/lib/request-body.ts";
+import { readRequestJson, readRequestText, RequestBodyError } from "../src/lib/request-body.ts";
 
 function request(body: ReadableStream<Uint8Array>, headers: Record<string, string> = {}) {
   return new Request("http://localhost/api/test", {
@@ -84,4 +84,14 @@ test("a failed body exposes a generic error instead of its private contents", as
     error instanceof RequestBodyError && error.status === 400 && !error.message.includes("private"),
   );
   assert.equal(body.locked, false);
+});
+
+test("JSON accepts a parameterized media type and enforces the decoded size", async () => {
+  const make = () => new Request("https://example.test/", {
+    method: "POST", headers: { "Content-Type": "Application/JSON; charset=utf-8" }, body: '"课"',
+  });
+  assert.equal(await readRequestJson(make(), 3), "课");
+  await assert.rejects(readRequestJson(make(), 2), { status: 413 });
+  const malformed = new Uint8Array([34, 255, 34]);
+  await assert.rejects(readRequestJson(new Request(make(), { body: malformed }), 3), { status: 400 });
 });

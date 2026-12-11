@@ -161,3 +161,17 @@ test("browser lock requests serialize competing writes and release after a faile
     else Reflect.deleteProperty(globalThis, "window");
   }
 });
+
+test("without Web Locks, a failed async writer releases queued grades and sync writes in order", async () => {
+  const order: string[] = [];
+  let reject!: (error: Error) => void;
+  const gate = new Promise<void>((_, fail) => { reject = fail; });
+  const first = withChangesLock(() => gate);
+  const second = withChangesLock(() => order.push("grades"));
+  const third = withChangesLock(() => order.push("sync"));
+  assert.deepEqual(order, []);
+  reject(new Error("quota"));
+  await assert.rejects(Promise.resolve(first), /quota/);
+  await Promise.all([second, third]);
+  assert.deepEqual(order, ["grades", "sync"]);
+});

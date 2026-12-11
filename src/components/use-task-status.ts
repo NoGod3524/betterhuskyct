@@ -15,7 +15,7 @@ import type { GradesSnapshot } from "@/lib/grades";
 import { GRADES_CHANGED, openGradesStore } from "@/lib/grades-store";
 import { t, type Locale } from "@/lib/i18n";
 import { ticksForTasks, type Subscription } from "@/lib/subscriptions";
-import { writeStorageBatch } from "@/lib/storage-batch";
+import { browserStorage, writeStorageBatch } from "@/lib/storage-batch";
 import {
   REOPENED_STORAGE_KEY,
   SYNCED_DONE_STORAGE_KEY,
@@ -73,10 +73,10 @@ export function useTaskStatus({
   // Read once, where there is a browser. Which tasks are done only shows once the grades have
   // loaded, after the first render, so the server's markup never depends on it.
   const [reopened, setReopened] = useState<Set<string>>(() =>
-    typeof window === "undefined" ? new Set() : restoreReopened(window.localStorage),
+    restoreReopened(browserStorage()),
   );
   const [syncedDone, setSyncedDone] = useState<Map<string, DoneReason>>(() =>
-    typeof window === "undefined" ? new Map() : restoreSyncedDone(window.localStorage),
+    restoreSyncedDone(browserStorage()),
   );
 
   useEffect(() => {

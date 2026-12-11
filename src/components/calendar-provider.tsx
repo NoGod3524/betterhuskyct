@@ -47,7 +47,7 @@ import { parseVersions, recordVersions, VERSIONS_CHANGED, VERSIONS_KEY } from "@
 import type { SyncPayload } from "@/lib/sync";
 import { planSyncApply, withoutStaleRows } from "@/lib/sync-apply";
 import { createTasksReceiver } from "@/lib/tasks-sync";
-import { applyReadReport, readSyncStatus, recordReadReport, SYNC_STATUS_CHANGED, SYNC_STATUS_KEY, type ReadReport } from "@/lib/sync-status";
+import { applyReadReport, readSyncStatus, saveBrowserReadReport, SYNC_STATUS_CHANGED, SYNC_STATUS_KEY, type ReadReport } from "@/lib/sync-status";
 import {
   activeNotices,
   moveMap,
@@ -243,7 +243,7 @@ export function CalendarProvider({
   }, [locale]);
 
   function changeLocale(nextLocale: Locale) {
-    saveLocale(window.localStorage, nextLocale);
+    saveChange(() => saveLocale(window.localStorage, nextLocale));
     // Switched once its strings are here, so the page never shows a half-translated frame.
     void loadLocale(nextLocale).then(() => setLocale(nextLocale));
   }
@@ -526,8 +526,7 @@ export function CalendarProvider({
       // What the sync read, course by course, for the sync status: this route carries it however
       // the sync was started, the helper's own panel included.
       onStatus: (report) => {
-        recordReadReport(window.localStorage, report, new Date());
-        window.dispatchEvent(new Event(SYNC_STATUS_CHANGED));
+        void saveBrowserReadReport(report);
       },
     });
     const listener = (event: MessageEvent) => {

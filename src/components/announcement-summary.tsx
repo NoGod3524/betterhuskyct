@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 
+import { browserStorage } from "@/lib/storage-batch";
+
 import type { Announcement } from "@/lib/announcements";
 import {
   SummaryError,
@@ -103,7 +105,7 @@ export function AnnouncementSummary({
   // Read once, where there is a browser; the panel is only drawn once a course
   // is picked, so the server's markup never contains it.
   const [choice, setChoice] = useState<SummaryChoice>(() =>
-    typeof window === "undefined" ? "auto" : restoreSummaryChoice(window.localStorage),
+    restoreSummaryChoice(browserStorage()),
   );
 
   if (!course) {
@@ -156,7 +158,7 @@ export function AnnouncementSummary({
             onChange={(event) => {
               if (!isSummaryChoice(event.target.value)) return;
               setChoice(event.target.value);
-              saveSummaryChoice(window.localStorage, event.target.value);
+              saveSummaryChoice(browserStorage(), event.target.value);
             }}
             className="h-8 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2 text-xs font-medium text-[var(--ink)] outline-none transition focus:border-[var(--blue)] focus:ring-4 focus:ring-[var(--blue)]/10"
           >

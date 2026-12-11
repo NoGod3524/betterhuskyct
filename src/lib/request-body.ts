@@ -1,7 +1,7 @@
 export class RequestBodyError extends Error {
-  readonly status: 400 | 408 | 413;
+  readonly status: 400 | 408 | 413 | 415;
 
-  constructor(status: 400 | 408 | 413) {
+  constructor(status: 400 | 408 | 413 | 415) {
     super("Invalid request body.");
     this.name = "RequestBodyError";
     this.status = status;
@@ -18,7 +18,7 @@ export async function readRequestText(request: Request, maxBytes: number): Promi
     if (Number(request.headers.get("content-length")) > maxBytes) throw new RequestBodyError(413);
 
     const read = async () => {
-      const decoder = new TextDecoder();
+      const decoder = new TextDecoder("utf-8", { fatal: true });
       let bytes = 0;
       let text = "";
       for (;;) {
@@ -44,4 +44,17 @@ export async function readRequestText(request: Request, maxBytes: number): Promi
     clearTimeout(timer);
     reader.releaseLock();
   }
+}
+
+/** Check the media type before consuming any of the model request budget. */
+export async function readRequestJson(request: Request, maxChars: number): Promise<unknown> {
+  const type = request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
+  if (type !== "application/json") {
+    void request.body?.cancel().catch(() => undefined);
+    throw new RequestBodyError(415);
+  }
+  // A UTF-16 code unit occupies at most three bytes in UTF-8.
+  const raw = await readRequestText(request, maxChars * 3);
+  if (raw.length > maxChars) throw new RequestBodyError(413);
+  return JSON.parse(raw);
 }

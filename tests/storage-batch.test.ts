@@ -38,3 +38,19 @@ test("failed writes roll back and unchanged values do not consume a write", () =
   }), /QuotaExceededError/);
   assert.deepEqual(Object.fromEntries(values), { a: "old", unchanged: "same" });
 });
+
+test("a full store can move a value between keys when the final batch fits", () => {
+  const values = new Map([["old", "12345"]]);
+  writeStorageBatch({
+    getItem: key => values.get(key) ?? null,
+    removeItem: key => { values.delete(key); },
+    setItem(key, value) {
+      if ([...values.values()].join("").length + value.length > 5) throw new Error("quota");
+      values.set(key, value);
+    },
+  }, staged => {
+    staged.setItem("new", "12345");
+    staged.removeItem("old");
+  });
+  assert.deepEqual([...values], [["new", "12345"]]);
+});

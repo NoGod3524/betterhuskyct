@@ -1,3 +1,8 @@
+/** Accessing the property itself can throw in a sandboxed or storage-blocked page. */
+export function browserStorage(): Storage | null {
+  try { return window.localStorage; } catch { return null; }
+}
+
 export type StorageWriter = Pick<Storage, "setItem" | "removeItem">;
 type StorageAccess = StorageWriter & Pick<Storage, "getItem">;
 
@@ -11,7 +16,11 @@ export function writeStorageBatch(storage: StorageAccess, write: (staged: Storag
   const before = new Map([...changes.keys()].map((key) => [key, storage.getItem(key)]));
   const written: string[] = [];
   try {
-    for (const [key, value] of changes) {
+    // Reclaim space first when the final batch fits but its intermediate writes would not.
+    const freesSpace = ([key, value]: [string, string | null]) =>
+      value === null || value.length < (before.get(key)?.length ?? 0);
+    const ordered = [...changes].sort((a, b) => Number(freesSpace(b)) - Number(freesSpace(a)));
+    for (const [key, value] of ordered) {
       if (value === before.get(key)) continue;
       if (value === null) storage.removeItem(key);
       else storage.setItem(key, value);

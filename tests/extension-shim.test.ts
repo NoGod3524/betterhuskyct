@@ -24,8 +24,8 @@ function load(boot: Record<string, unknown>) {
   context.globalThis = context;
   vm.createContext(context);
   vm.runInContext(SHIM, context);
-  const fromExtension = (key: string, value: unknown) =>
-    handlers.forEach((run) => run({ source: window, data: { protocol: "betterhuskyct/ext@1", from: "ext", kind: "changed", key, value } }));
+  const fromExtension = (key: string, value: unknown, origin = "https://lms.uconn.edu") =>
+    handlers.forEach((run) => run({ source: window, origin, data: { protocol: "betterhuskyct/ext@1", from: "ext", kind: "changed", key, value } }));
   return { context, posted, fromExtension, window } as const;
 }
 
@@ -49,6 +49,7 @@ test("a change from another tab reaches the listener once, and an echo of our ow
   const { context, fromExtension } = load({});
   const seen: unknown[][] = [];
   (context.GM_addValueChangeListener as (k: string, run: (...a: unknown[]) => void) => void)("q", (...a) => seen.push(a));
+  fromExtension("q", { items: [2] }, "https://other.example");
   fromExtension("q", { items: [1] });
   fromExtension("q", { items: [1] });
   assert.equal(seen.length, 1);
@@ -124,6 +125,32 @@ test("the packaged background modules load with native imports and include the o
     writeFileSync(join(folder, "package.json"), '{"type":"module"}');
     const packaged = await import(pathToFileURL(join(folder, "background-sync.js")).href);
     assert.equal(typeof packaged.createBackgroundSync, "function");
+    const background = readFileSync(join(folder, "background.js"), "utf8");
+    const targets: unknown[] = [], closed: number[] = [];
+    let state = {};
+    let queue = Promise.resolve();
+    let receive!: (message: object, sender: object, reply: (response: unknown) => void) => boolean | undefined;
+    const chrome = {
+      runtime: { id: "helper", onMessage: { addListener: (fn: typeof receive) => { receive = fn; } } },
+      storage: { local: { get: async () => ({}) }, session: { get: async () => state, set: async (next: object) => { state = next; } } },
+      scripting: { executeScript: async ({ target }: { target: unknown }) => { targets.push(target); } },
+      tabs: { create: async () => ({ id: 9 }), remove: async (id: number) => { closed.push(id); } },
+    };
+    vm.runInNewContext(background.replace(/^import .*?;$/m, ""), {
+      chrome, BACKGROUND_PROTOCOL: "background", createBackgroundSync: () => ({
+        install() {}, enqueue(work: () => Promise<void>) { queue = queue.then(work); return queue; },
+      }),
+    });
+    const sender = { id: "helper", tab: { id: 7 }, frameId: 0, documentId: "one", url: "https://lms.uconn.edu/" };
+    const send = (message: object, documentId = "one") => new Promise(resolve => receive(message, { ...sender, documentId }, resolve));
+    assert.equal(receive({ kind: "ready" }, { ...sender, frameId: 1 }, () => {}), undefined);
+    await send({ kind: "ready" });
+    assert.deepEqual(JSON.parse(JSON.stringify(targets)), Array(2).fill({ tabId: 7, documentIds: ["one"] }));
+    const open = send({ kind: "open", id: "sync", url: sender.url });
+    await send({ kind: "close", id: "sync" }, "two");
+    assert.deepEqual(closed, []);
+    await Promise.all([open, send({ kind: "close", id: "sync" })]);
+    assert.deepEqual(closed, [9]);
   } finally {
     assert.ok(resolve(folder).startsWith(resolve(tmpdir()) + sep));
     rmSync(folder, { recursive: true, force: true });

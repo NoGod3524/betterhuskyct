@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
+import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
+import { openMaterialsStore } from "../src/lib/materials-store.ts";
 import { Window } from "happy-dom";
 
 import {
@@ -429,4 +431,45 @@ test("only a type that cannot run anything is opened in a tab; HTML, SVG, a blan
   for (const type of ["text/html", "text/html; charset=utf-8", "image/svg+xml", "application/xhtml+xml", "application/xml", "text/xml", "application/javascript", "", "application/octet-stream", "pdf"]) {
     assert.equal(canViewInTab(type), false, type);
   }
+});
+
+test("separate browser connections cannot finalize or prune a newer course delivery", async () => {
+  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: new IDBFactory() });
+  try {
+    const a = await openMaterialsStore();
+    const b = await openMaterialsStore();
+    const older = index([FILE_URL]);
+    const newer = index([OTHER_URL]);
+    await a.mergeIndex!(older, false, "first");
+    await b.mergeIndex!(newer, false, "second");
+    for (const key of [FILE_URL, OTHER_URL]) {
+      await b.putFile({ key, name: "file", type: "", size: 1, blob: new Blob(["x"]), savedAt: newer.updatedAt });
+    }
+    await a.mergeIndex!(older, true, "first");
+    assert.equal(await a.prune!(), 0);
+    assert.deepEqual((await a.getIndex())?.courses[0].files.map(file => file.key), [OTHER_URL, FILE_URL]);
+    await b.mergeIndex!(newer, true, "second");
+    assert.equal(await b.prune!(), 1);
+    assert.deepEqual(await a.keys(), [OTHER_URL]);
+  } finally { Reflect.deleteProperty(globalThis, "indexedDB"); }
+});
+
+test("a file write aborted after request success is reported as failed to the helper", async (t) => {
+  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: new IDBFactory() });
+  try {
+    const store = await openMaterialsStore();
+    const put = IDBObjectStore.prototype.put;
+    t.mock.method(IDBObjectStore.prototype, "put", function (this: IDBObjectStore, file: unknown) {
+      const request = put.call(this, file);
+      request.addEventListener("success", () => this.transaction.abort());
+      return request;
+    });
+    const replies: unknown[] = [];
+    await createMaterialsReceiver({ store })({
+      origin: "https://lms.uconn.edu", source: { postMessage: (msg) => replies.push(msg) },
+      data: message({ kind: "file", key: FILE_URL, name: "a.pdf", type: "", blob: new Blob(["x"]) }),
+    });
+    assert.deepEqual(replies, [message({ kind: "stored", key: FILE_URL, ok: false })]);
+    assert.deepEqual(await store.keys(), []);
+  } finally { Reflect.deleteProperty(globalThis, "indexedDB"); }
 });

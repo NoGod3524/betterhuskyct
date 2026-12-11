@@ -441,3 +441,10 @@ test("a failed atomic receive is reported as not stored without falling back to 
   await receive({ origin: "https://lms.uconn.edu", data: message({ kind: "grades", grades: snapshot() }), source: helper.source });
   assert.deepEqual(helper.replies.map((reply) => reply.message.ok), [false]);
 });
+
+test("local grades survive many terms and isolate a damaged course", () => {
+  const accumulated = snapshot(Array.from({ length: 61 }, (_, i) => [`Course ${i}`, `_${i}_1`]));
+  assert.equal(parseGradesSnapshot(accumulated), null);
+  const saved = { ...accumulated, courses: [null, ...accumulated.courses] };
+  assert.deepEqual(parseStoredGrades(saved)?.courses, accumulated.courses);
+});

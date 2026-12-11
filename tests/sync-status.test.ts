@@ -40,6 +40,9 @@ test("what is stored reads back, and a damaged value reads as nothing", () => {
   const storage = { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) };
   const written = recordReadReport(storage, { dueDates: true, todo: false, courses: [course("_1_1", "MATH 1131Q")] }, T1);
   assert.deepEqual(readSyncStatus(storage), written);
+  const earlier = new Date(T1.getTime() - 1);
+  recordReadReport(storage, { dueDates: false, todo: false, courses: [] }, earlier);
+  assert.deepEqual(readSyncStatus(storage), written);
   assert.equal(parseSyncStatus({ version: 1, lastSync: "x" }), null);
   map.set("huskypilot.syncStatus.v1", "{oops");
   assert.equal(readSyncStatus(storage), null);

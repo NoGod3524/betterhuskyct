@@ -1,3 +1,4 @@
+import { withChangesLock } from "./changes.ts";
 import { isRecord } from "./is-record.ts";
 
 /**
@@ -104,13 +105,26 @@ export function readSyncStatus(storage: Pick<Storage, "getItem">): SyncStatus | 
 
 /** Records a sync's report. Storage that refuses is not an error: the status is a convenience. */
 export function recordReadReport(storage: Pick<Storage, "getItem" | "setItem">, report: ReadReport, now: Date): SyncStatus {
-  const next = applyReadReport(readSyncStatus(storage), report, now);
+  const current = readSyncStatus(storage);
+  if (current && Date.parse(current.lastSync) > now.getTime()) return current;
+  const next = applyReadReport(current, report, now);
   try {
     storage.setItem(SYNC_STATUS_KEY, JSON.stringify(next));
   } catch {
     /* shown for this visit only */
   }
   return next;
+}
+
+/** Manual and background syncs share the lock for status read/modify/write. */
+export async function saveBrowserReadReport(report: ReadReport): Promise<void> {
+  const now = new Date();
+  try {
+    await withChangesLock(() => {
+      recordReadReport(window.localStorage, report, now);
+      window.dispatchEvent(new window.Event(SYNC_STATUS_CHANGED));
+    });
+  } catch { /* Sync completion can still be shown when storage is unavailable. */ }
 }
 
 /** What the latest sync missed, as [course label, part] pairs, the overall parts first. */

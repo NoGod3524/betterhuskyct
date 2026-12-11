@@ -14,7 +14,7 @@ import {
   type SyncDeps,
 } from "@/lib/helper-sync";
 import { t, type Locale } from "@/lib/i18n";
-import { recordReadReport, SYNC_STATUS_CHANGED } from "@/lib/sync-status";
+import { saveBrowserReadReport } from "@/lib/sync-status";
 import { HELPER_SOURCE_URL } from "@/lib/helper";
 
 /** Opens the HuskyCT tab, or finds the one already open, from the press that is in progress. */
@@ -66,8 +66,7 @@ export function HelperSyncProvider({ children, deps }: { children: ReactNode; de
       onChange: (next) => {
         // What the sync read, course by course, is kept for the overview's status details.
         if (next.phase === "done" && next.status) {
-          recordReadReport(window.localStorage, next.status, new Date());
-          window.dispatchEvent(new Event(SYNC_STATUS_CHANGED));
+          void saveBrowserReadReport(next.status);
         }
         setState(next);
       },
