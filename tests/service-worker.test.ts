@@ -202,11 +202,22 @@ test("the offline page is a plain page: no script, and a way back to the home pa
 
 test("activating clears the old cache, whose shell may be another route's page", async () => {
   const worker = loadWorker({ "/": 200 });
+  worker.store.set("other-app", new Map([["/tasks", "foreign page"]]));
   worker.store.set("huskypilot-v1", new Map([["/", "/calendar page"]]));
   worker.store.set("huskypilot-v2", new Map([["/", "/ page"]]));
 
   await worker.fire("install");
   await worker.fire("activate");
 
-  assert.deepEqual([...worker.store.keys()], ["huskypilot-v3"]);
+  assert.deepEqual([...worker.store.keys()], ["other-app", "huskypilot-v3"]);
+  worker.network.online = false;
+  assert.equal(await worker.navigate("/tasks"), "/offline.html page");
+});
+
+test("an evicted offline cache still gives navigation a usable response", async () => {
+  const worker = loadWorker({});
+  worker.network.online = false;
+  const response = await worker.fire("fetch", { request: { method: "GET", mode: "navigate", url: ORIGIN + "/tasks" } }) as Response;
+  assert.equal(response.status, 503);
+  assert.match(await response.text(), /Reconnect and reload/);
 });

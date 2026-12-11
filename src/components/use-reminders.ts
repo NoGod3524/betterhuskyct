@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { CalendarTask } from "@/lib/calendar-types";
 import { t, type Locale } from "@/lib/i18n";
@@ -36,14 +36,20 @@ export function useReminders(locale: Locale, dueSoon: CalendarTask[], { setError
     return () => window.clearTimeout(timer);
   }, []);
 
-  function save(next: boolean) {
-    setEnabled(next);
-    saveReminderState(window.localStorage, { enabled: next, ...log.current });
-  }
+  const persist = useCallback((next: boolean) => {
+    try {
+      saveReminderState(window.localStorage, { enabled: next, ...log.current });
+      return true;
+    } catch {
+      setError(t(locale, "errors.saveFailed"));
+      return false;
+    }
+  }, [locale, setError]);
 
   async function toggleReminders() {
     if (enabled) {
-      save(false);
+      setEnabled(false);
+      persist(false);
       return;
     }
     if (!("Notification" in window)) {
@@ -57,8 +63,8 @@ export function useReminders(locale: Locale, dueSoon: CalendarTask[], { setError
       setError(t(locale, "reminders.denied"));
       return;
     }
-    save(true);
-    setError(null);
+    setEnabled(true);
+    if (persist(true)) setError(null);
     setNotice(t(locale, "reminders.enabledNotice"));
   }
 
@@ -85,8 +91,8 @@ export function useReminders(locale: Locale, dueSoon: CalendarTask[], { setError
     }
 
     log.current = { lastSignature: signature, lastNotifiedAt: new Date().toISOString() };
-    saveReminderState(window.localStorage, { enabled: true, ...log.current });
-  }, [enabled, permission, dueSoon, locale]);
+    persist(true);
+  }, [enabled, permission, dueSoon, locale, persist]);
 
   return { remindersEnabled: enabled, toggleReminders };
 }

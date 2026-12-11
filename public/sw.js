@@ -3,7 +3,7 @@
 // Strategy: navigations go network-first (so a new deploy is picked up straight
 // away, with the cached shell as the offline fallback), while hashed build
 // assets are cache-first because their URLs change whenever their content does.
-// Bump CACHE_VERSION when this caching behaviour changes.
+// Keep compatible route caches across worker upgrades so offline pages stay available.
 // v2: pages are cached per route. Bumping clears v1, whose "/" entry may hold
 // another route's page or an error page.
 // v3: Link navigations fetch RSC, so also save a separate HTML copy for cold offline openings.
@@ -30,7 +30,7 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key !== CACHE_VERSION)
+            .filter((key) => /^huskypilot-v\d+$/.test(key) && key !== CACHE_VERSION)
             .map((key) => caches.delete(key)),
         ),
       )
@@ -76,7 +76,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response.ok && !response.redirected) {
+          if (response.ok && !response.redirected && response.headers.get("content-type")?.includes("text/html")) {
             const copy = response.clone();
             event.waitUntil(
               caches.open(CACHE_VERSION).then((cache) => cache.put(key, copy)).catch(() => undefined),
@@ -84,11 +84,17 @@ self.addEventListener("fetch", (event) => {
           }
           return response;
         })
-        .catch(() =>
-          caches
-            .match(key)
-            .then((cached) => cached || caches.match(OFFLINE_PAGE)),
-        ),
+        .catch(async () => {
+          try {
+            const cache = await caches.open(CACHE_VERSION);
+            const cached = await cache.match(key) || await cache.match(OFFLINE_PAGE);
+            if (cached) return cached;
+          } catch { /* Storage can be blocked or evicted while the worker is active. */ }
+          return new Response("Offline. Reconnect and reload. 离线中。请联网后刷新。", {
+            status: 503,
+            headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+          });
+        }),
     );
     return;
   }
@@ -98,7 +104,7 @@ self.addEventListener("fetch", (event) => {
     url.pathname.startsWith("/icons/")
   ) {
     event.respondWith(
-      caches.match(request).then(
+      caches.match(request, { cacheName: CACHE_VERSION }).catch(() => undefined).then(
         (cached) =>
           cached ||
           fetch(request).then((response) => {

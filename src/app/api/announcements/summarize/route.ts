@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { MAX_ANNOUNCEMENT_BODY } from "@/lib/announcements";
 import { clientKey, createRateLimiter } from "@/lib/rate-limit";
-import { readRequestText, RequestBodyError } from "@/lib/request-body";
+import { readRequestJson, RequestBodyError } from "@/lib/request-body";
 import { createSummaryCache } from "@/lib/summary-cache";
 import {
   ModelError,
@@ -65,10 +65,7 @@ export async function POST(request: Request) {
 
   let parsed;
   try {
-    // UTF-8 needs at most three bytes per JS character, including Chinese text.
-    const raw = await readRequestText(request, MAX_BODY_LENGTH * 3);
-    if (raw.length > MAX_BODY_LENGTH) return json({ problem: "invalid" }, 413);
-    parsed = requestSchema.safeParse(JSON.parse(raw));
+    parsed = requestSchema.safeParse(await readRequestJson(request, MAX_BODY_LENGTH));
   } catch (error) {
     return json({ problem: "invalid" }, error instanceof RequestBodyError ? error.status : 400);
   }

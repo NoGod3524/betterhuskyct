@@ -143,7 +143,7 @@ test("oversized and failed request streams return JSON without calling a provide
       cancel() { cancelled = true; },
     });
     const response = await POST(new Request("http://localhost/api/announcements/summarize", {
-      method: "POST", body, duplex: "half",
+      method: "POST", headers: { "Content-Type": "application/json" }, body, duplex: "half",
     } as RequestInit));
     assert.equal(response.status, failure === "oversized" ? 413 : 400);
     assert.deepEqual(await response.json(), { problem: "invalid" });
@@ -160,7 +160,7 @@ test("a request body that never finishes returns a JSON timeout", async (t) => {
   let cancelled = false;
   const body = new ReadableStream<Uint8Array>({ cancel() { cancelled = true; } });
   const result = POST(new Request("http://localhost/api/announcements/summarize", {
-    method: "POST", body, duplex: "half",
+    method: "POST", headers: { "Content-Type": "application/json" }, body, duplex: "half",
   } as RequestInit));
   t.mock.timers.tick(5_000);
   const response = await result;
@@ -489,4 +489,15 @@ test("the choice is not logged with the announcements, and no key comes back", a
 
   assert.ok(!shown.includes(SECRET_BODY));
   assert.ok(!shown.includes("zai-secret-123") && !shown.includes("gemini-secret-456"));
+});
+
+test("missing or unsupported JSON media types are rejected before model work", async () => {
+  const upstream = mock.method(globalThis, "fetch", () => { throw new Error("unexpected upstream call"); });
+  for (const type of [null, "text/plain", "application/jsonp"]) {
+    const request = new Request("https://example.test/", {
+      method: "POST", headers: type ? { "Content-Type": type } : {}, body: new TextEncoder().encode("{}"),
+    });
+    assert.equal((await POST(request)).status, 415);
+  }
+  assert.equal(upstream.mock.callCount(), 0);
 });

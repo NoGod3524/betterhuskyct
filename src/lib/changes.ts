@@ -5,10 +5,21 @@ export const CHANGES_CHANGED = "huskypilot:changes-changed";
 export const MAX_CHANGES = 500;
 export const CHANGES_RETENTION_DAYS = 30;
 
-/** Serialize browser tabs that update this one localStorage value; Node and older browsers stay synchronous. */
+let pendingWrite: Promise<void> | undefined;
+
+/** Web Locks coordinate tabs. Without them, keep async writers in this tab in order. */
 export function withChangesLock<T>(work: () => T | Promise<T>): T | Promise<T> {
   const locks = typeof window === "undefined" ? undefined : window.navigator.locks;
-  return locks?.request ? locks.request(CHANGES_KEY, work).then<T>((value) => value) : work();
+  if (locks?.request) return locks.request(CHANGES_KEY, work).then<T>(value => value);
+  const result = pendingWrite ? pendingWrite.then(work) : work();
+  if (result instanceof Promise) {
+    const finished = result.then(() => undefined, () => undefined);
+    pendingWrite = finished;
+    void finished.then(() => {
+      if (pendingWrite === finished) pendingWrite = undefined;
+    });
+  }
+  return result;
 }
 
 export type ChangeKind = "grade" | "announcement-new" | "announcement-edited" | "deadline-moved" | "deadline-added" | "file-new" | "done-by-huskyct";

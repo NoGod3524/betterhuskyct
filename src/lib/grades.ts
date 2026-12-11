@@ -131,12 +131,19 @@ function readCourse(value: unknown): GradesCourse | null {
 }
 
 export function parseGradesSnapshot(value: unknown): GradesSnapshot | null {
+  return readSnapshot(value, false);
+}
+
+function readSnapshot(value: unknown, stored: boolean): GradesSnapshot | null {
   if (!isRecord(value) || value.version !== 1) return null;
-  if (!Array.isArray(value.courses) || value.courses.length > MAX_COURSES) return null;
+  if (!Array.isArray(value.courses) || (!stored && value.courses.length > MAX_COURSES)) return null;
   const courses: GradesCourse[] = [];
   for (const raw of value.courses) {
     const course = readCourse(raw);
-    if (!course) return null;
+    if (!course) {
+      if (stored) continue;
+      return null;
+    }
     courses.push(course);
   }
   const term = value.term === null ? null : text(value.term, 60);
@@ -169,11 +176,11 @@ function readChange(value: unknown): GradeChange | null {
 
 /**
  * The grades as this browser stored them: a reading, plus the changes worked
- * out when it arrived. Anything that does not fit is dropped, as with a
- * message; a change that does not fit is dropped alone, not the grades.
+ * out when it arrived. Recover intact courses and changes from a damaged snapshot.
  */
 export function parseStoredGrades(value: unknown): GradesSnapshot | null {
-  const snapshot = parseGradesSnapshot(value);
+  // Local history can span many terms, each delivered within the per-message limit.
+  const snapshot = readSnapshot(value, true);
   if (!snapshot || !isRecord(value) || !Array.isArray(value.changes)) return snapshot;
   const changes = value.changes.slice(0, MAX_CHANGES).flatMap((raw) => {
     const change = readChange(raw);

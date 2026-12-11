@@ -22,20 +22,20 @@ export function isSummaryChoice(value: unknown): value is SummaryChoice {
 }
 
 /** The saved choice, or `auto` if there is none, it is unknown, or storage is blocked. */
-export function restoreSummaryChoice(storage: Pick<Storage, "getItem">): SummaryChoice {
+export function restoreSummaryChoice(storage: Pick<Storage, "getItem"> | null): SummaryChoice {
   try {
-    const saved = storage.getItem(SUMMARY_CHOICE_KEY);
+    const saved = storage?.getItem(SUMMARY_CHOICE_KEY);
     return isSummaryChoice(saved) ? saved : "auto";
   } catch {
     return "auto";
   }
 }
 
-export function saveSummaryChoice(storage: Pick<Storage, "setItem" | "removeItem">, choice: SummaryChoice): void {
+export function saveSummaryChoice(storage: Pick<Storage, "setItem" | "removeItem"> | null, choice: SummaryChoice): void {
   try {
     // The default is not stored, so "never chose" and "chose automatic" read alike.
-    if (choice === "auto") storage.removeItem(SUMMARY_CHOICE_KEY);
-    else storage.setItem(SUMMARY_CHOICE_KEY, choice);
+    if (choice === "auto") storage?.removeItem(SUMMARY_CHOICE_KEY);
+    else storage?.setItem(SUMMARY_CHOICE_KEY, choice);
   } catch {
     /* the choice holds for this visit and is forgotten after */
   }

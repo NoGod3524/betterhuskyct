@@ -1119,3 +1119,22 @@ test("refused source or history writes roll each clear back before publishing vi
     }
   }
 });
+
+test("a browser that denies the localStorage getter still renders and changes language", async () => {
+  const own = Object.getOwnPropertyDescriptor(window, "localStorage");
+  Object.defineProperty(window, "localStorage", {
+    configurable: true, get() { throw new Error("storage denied"); },
+  });
+  try {
+    const view = await mount();
+    try {
+      assert.equal(view.calendar.calendarReady, true);
+      await act(async () => { view.calendar.changeLocale("zh-CN"); });
+      assert.equal(view.calendar.locale, "zh-CN");
+      assert.ok(view.calendar.error);
+    } finally { await view.unmount(); }
+  } finally {
+    if (own) Object.defineProperty(window, "localStorage", own);
+    else Reflect.deleteProperty(window, "localStorage");
+  }
+});

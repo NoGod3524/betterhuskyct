@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 
+import { browserStorage } from "@/lib/storage-batch";
 import { applyTheme, readTheme, saveTheme, THEME_STORAGE_KEY, type Theme } from "@/lib/theme";
 
 /**
@@ -25,11 +26,11 @@ function subscribeTheme(listener: () => void) {
 export function useTheme(): [Theme, (theme: Theme) => void] {
   const theme = useSyncExternalStore(
     subscribeTheme,
-    () => readTheme(window.localStorage),
+    () => readTheme(browserStorage()),
     () => "system" as Theme,
   );
   const choose = (next: Theme) => {
-    saveTheme(next, window.localStorage);
+    saveTheme(next, browserStorage());
     applyTheme(next, document.documentElement);
     for (const listener of themeListeners) listener();
   };

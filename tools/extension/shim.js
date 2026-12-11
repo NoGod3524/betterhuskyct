@@ -35,7 +35,7 @@
 
   window.addEventListener("message", (event) => {
     const data = event.data;
-    if (event.source !== window || !data || data.protocol !== PROTOCOL || data.from !== "ext" || data.kind !== "changed") return;
+    if (event.source !== window || event.origin !== origin || !data || data.protocol !== PROTOCOL || data.from !== "ext" || data.kind !== "changed") return;
     const before = cache.has(data.key) ? cache.get(data.key) : undefined;
     // This tab's own write comes back as well, and is not news.
     if (JSON.stringify(before) === JSON.stringify(data.value === null ? undefined : data.value)) return;

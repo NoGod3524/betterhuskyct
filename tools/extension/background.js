@@ -13,8 +13,9 @@ async function snapshot() {
   return boot;
 }
 
-async function inject(tabId) {
-  const target = { tabId, frameIds: [0] };
+async function inject(tabId, documentId) {
+  // The tab may navigate while its storage snapshot is being read.
+  const target = { tabId, documentIds: [documentId] };
   const boot = await backgroundSync.enqueue(snapshot);
   await chrome.scripting.executeScript({
     target,
@@ -38,30 +39,36 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     return true;
   }
   const tabId = sender.tab && sender.tab.id;
-  if (typeof tabId !== "number" || !message) return;
+  if (sender.id !== chrome.runtime.id || sender.frameId !== 0 || typeof sender.documentId !== "string" ||
+      typeof tabId !== "number" || !message ||
+      !/^https:\/\/(?:lms\.uconn\.edu|huskyct\.uconn\.edu|betterhuskyct\.vercel\.app)\//.test(sender.url || "")) return;
+  let work;
   if (message.kind === "ready") {
-    inject(tabId).catch(() => {});
-  } else if (message.kind === "open" && typeof message.url === "string" && message.url.startsWith(HUSKYCT) && typeof message.id === "string") {
-    const active = !message.options || message.options.active !== false;
-    chrome.tabs
-      .create({ url: message.url, active, openerTabId: tabId })
-      .then(async (tab) => {
-        await backgroundSync.enqueue(async () => {
-          const map = await opened();
-          map[message.id] = tab.id;
-          await chrome.storage.session.set({ opened: map });
-        });
-      })
-      .catch(() => {});
-  } else if (message.kind === "close" && typeof message.id === "string") {
-    backgroundSync.enqueue(async () => {
+    work = inject(tabId, sender.documentId);
+  } else {
+    if (typeof message.id !== "string" || !message.id.length || message.id.length > 200) return;
+    const key = sender.documentId + ":" + message.id;
+    if (message.kind === "open" && typeof message.url === "string" && message.url.startsWith(HUSKYCT)) {
+      work = backgroundSync.enqueue(async () => {
         const map = await opened();
-        const id = map[message.id];
+        if (typeof map[key] === "number") return;
+        const tab = await chrome.tabs.create({ url: message.url, active: message.options?.active !== false, openerTabId: tabId });
+        map[key] = tab.id;
+        await chrome.storage.session.set({ opened: map });
+      });
+    } else if (message.kind === "close") {
+      work = backgroundSync.enqueue(async () => {
+        const map = await opened();
+        const id = map[key];
         if (typeof id !== "number") return;
-        delete map[message.id];
+        delete map[key];
         await chrome.storage.session.set({ opened: map });
         await chrome.tabs.remove(id);
-      })
-      .catch(() => {});
+      });
+    }
+  }
+  if (work) {
+    work.then(() => reply({ ok: true }), () => reply({ ok: false }));
+    return true;
   }
 });
