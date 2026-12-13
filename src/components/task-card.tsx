@@ -1,13 +1,16 @@
 "use client";
 
+import { useId } from "react";
 import { CalendarClock, Clock3, MapPin, X } from "lucide-react";
 
 import { useCalendar } from "@/components/calendar-provider";
 import { CourseOutlineLink } from "@/components/course-outline-link";
 import { CoursePicker } from "@/components/course-picker";
+import { TaskActions, TaskNote } from "@/components/task-actions";
 import type { CalendarTask, TaskGroup } from "@/lib/calendar-types";
 import { chipStyle } from "@/lib/course-colors";
 import type { CourseOutlineLookup } from "@/lib/course-outline";
+import { isCustomEventId } from "@/lib/custom-events";
 import { formatTaskTime, isDueSoon } from "@/lib/calendar-view";
 import { t, type Locale } from "@/lib/i18n";
 import { useInBrowser } from "@/lib/use-in-browser";
@@ -61,14 +64,16 @@ export function TaskCard({
   onToggleComplete: (taskId: string) => void;
   locale: Locale;
 }) {
-  const { courseLabelFor, courseColorFor, moveNotices, dismissMoveNotice } = useCalendar();
+  const { courseLabelFor, courseColorFor, moveNotices, dismissMoveNotice, eventNoteFor, isImported } = useCalendar();
   const moved = moveNotices[task.id];
   const inBrowser = useInBrowser();
   // Blackboard exports no course name on graded items. Rather than invent one,
   // fall back to the user's pick, then the feed, then the default course — and
   // show nothing when none of them applies.
   const course = courseLabelFor(task);
-  const checkboxId = `task-complete-${task.id}`;
+  const checkboxId = useId();
+  const editable = inBrowser && (isImported || isCustomEventId(task.id));
+  const note = editable ? eventNoteFor(task.id) : null;
   const color = course ? courseColorFor(course.code) : null;
 
   return (
@@ -90,9 +95,9 @@ export function TaskCard({
           />
         </label>
         <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-1.5">
             <h4
-              className={`min-w-0 break-words text-sm font-medium leading-5 ${completed ? "text-[var(--muted)] line-through" : "text-[var(--ink)]"}`}
+              className={`min-w-0 flex-1 break-words text-sm font-medium leading-5 ${completed ? "text-[var(--muted)] line-through" : "text-[var(--ink)]"}`}
             >
               <label htmlFor={checkboxId} className="cursor-pointer">{task.title}</label>
             </h4>
@@ -112,6 +117,7 @@ export function TaskCard({
                 {t(locale, "badge.dueSoon")}
               </span>
             ) : null}
+            {editable && <TaskActions task={task} hasNote={Boolean(note)} />}
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-[var(--muted)]">
             {course && (
@@ -140,6 +146,7 @@ export function TaskCard({
               </span>
             )}
           </div>
+          {note && <TaskNote note={note} />}
           {moved && inBrowser ? (
             <p className="mt-2 flex items-start gap-1.5 text-xs leading-5 text-[var(--warning)]" role="status">
               <CalendarClock size={13} className="mt-[3px] shrink-0" />

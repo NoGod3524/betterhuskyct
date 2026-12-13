@@ -779,6 +779,32 @@ function refuseStorageWrite(key: string) {
   };
 }
 
+test("failed hide and unhide writes do not change either task list or the saved note", async () => {
+  const app = await mount();
+  try {
+    const id = await importOneTask();
+    await act(async () => app.calendar.editEvent(id, { note: "Read chapter 7" }));
+    for (const hidden of [false, true]) {
+      const before = window.localStorage.getItem(EVENT_OVERLAY_STORAGE_KEY);
+      const restore = refuseStorageWrite(EVENT_OVERLAY_STORAGE_KEY);
+      try {
+        await act(async () => {
+          assert.throws(() => hidden ? app.calendar.unhideEvent(id) : app.calendar.hideEvent(id));
+        });
+      } finally { restore(); }
+      assert.ok(app.calendar.error);
+      assert.equal(app.calendar.tasks.some((task) => task.id === id), !hidden);
+      assert.equal(app.calendar.hiddenTasks.some((task) => task.id === id), hidden);
+      assert.equal(window.localStorage.getItem(EVENT_OVERLAY_STORAGE_KEY), before);
+      assert.equal(app.calendar.eventNoteFor(id), "Read chapter 7");
+      if (!hidden) await act(async () => app.calendar.hideEvent(id));
+    }
+    await act(async () => app.calendar.unhideEvent(id));
+    assert.equal(app.calendar.error, null);
+    assert.equal(app.calendar.eventNoteFor(id), "Read chapter 7");
+  } finally { await app.unmount(); }
+});
+
 test("failed event saves leave the visible calendar unchanged and report the failure", async () => {
   const app = await mount();
   const imported = await importOneTask();

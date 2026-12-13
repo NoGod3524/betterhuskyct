@@ -10,7 +10,7 @@ import { isRecord } from "./is-record.ts";
  */
 export type CustomEvent = CalendarTask & { note: string | null };
 
-const STORAGE_KEY = "huskypilot.customEvents.v1";
+export const CUSTOM_EVENTS_STORAGE_KEY = "huskypilot.customEvents.v1";
 const ID_PREFIX = "custom-";
 export const MAX_CUSTOM_EVENTS = 500;
 
@@ -50,7 +50,7 @@ export function parseCustomEvent(value: unknown): CustomEvent | null {
 
 export function restoreCustomEvents(storage: Storage): CustomEvent[] {
   try {
-    const raw = storage.getItem(STORAGE_KEY);
+    const raw = storage.getItem(CUSTOM_EVENTS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -64,7 +64,7 @@ export function restoreCustomEvents(storage: Storage): CustomEvent[] {
 }
 
 export function saveCustomEvents(storage: Pick<Storage, "setItem">, events: CustomEvent[]): void {
-  storage.setItem(STORAGE_KEY, JSON.stringify(events.slice(0, MAX_CUSTOM_EVENTS)));
+  storage.setItem(CUSTOM_EVENTS_STORAGE_KEY, JSON.stringify(events.slice(0, MAX_CUSTOM_EVENTS)));
 }
 
 export function createCustomEventId(): string {
@@ -118,7 +118,8 @@ export function editCustomEvent(events: CustomEvent[], id: string, patch: Partia
       title: patch.title ?? event.title,
       course: patch.course !== undefined ? patch.course : event.course,
       start,
-      dateKey: allDay ? localDateKey(start) : null,
+      // A note saved in a different time zone must not move an all-day event.
+      dateKey: !allDay ? null : event.allDay && patch.start === undefined ? event.dateKey : localDateKey(start),
       end: patch.end !== undefined ? patch.end : event.end,
       allDay,
       location: patch.location !== undefined ? patch.location : event.location,

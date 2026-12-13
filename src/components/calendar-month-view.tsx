@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, GraduationCap, Plus, RotateCcw, X } from "lucide-react";
 
-import { EventForm, toTimeInput, type EventFormTarget } from "@/components/calendar-event-form";
+import { EventForm, type EventFormTarget } from "@/components/calendar-event-form";
 import { useCalendar } from "@/components/calendar-provider";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { useAcademicCalendar } from "@/components/use-academic-calendar";
@@ -12,6 +12,7 @@ import { formatDate } from "@/lib/format-date";
 import { chipStyle } from "@/lib/course-colors";
 import { isCustomEventId } from "@/lib/custom-events";
 import { addDays, localDay, startOfLocalDay, taskDate } from "@/lib/date-utils";
+import { toTimeInput } from "@/lib/event-draft";
 import { t, type Locale } from "@/lib/i18n";
 import type { CalendarTask } from "@/lib/calendar-types";
 

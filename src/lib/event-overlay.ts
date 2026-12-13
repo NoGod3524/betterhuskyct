@@ -1,9 +1,10 @@
-import type { CalendarTask } from "./calendar-types.ts";
+import { isDeadline, type CalendarTask } from "./calendar-types.ts";
+import { isCustomEventId } from "./custom-events.ts";
 import { isRecord } from "./is-record.ts";
 
 /**
- * What the calendar page changed about an imported event, kept apart from the
- * feed itself.
+ * Corrections to imported events and the IDs of hidden tasks, including
+ * tasks the student added. Hiding never removes the underlying record.
  *
  * Re-importing a calendar replaces a feed's events wholesale — that is how a
  * moved deadline moves — so a correction stored *on* the task would be wiped
@@ -117,6 +118,16 @@ export function deleteEvent(overlay: EventOverlay, taskId: string): EventOverlay
   return { ...overlay, deletedIds: [...overlay.deletedIds, taskId] };
 }
 
+/** Showing a task again keeps its note and any corrections. */
+export function unhideEvent(overlay: EventOverlay, taskId: string): EventOverlay {
+  return { ...overlay, deletedIds: overlay.deletedIds.filter((id) => id !== taskId) };
+}
+
+/** Calendar reset only applies to imported events. */
+export function resetImportedEvents(overlay: EventOverlay): EventOverlay {
+  return { edits: {}, deletedIds: overlay.deletedIds.filter(isCustomEventId) };
+}
+
 /** Back to exactly what HuskyCT sent: drops the edit and the deletion both. */
 export function restoreEvent(overlay: EventOverlay, taskId: string): EventOverlay {
   const { [taskId]: dropped, ...edits } = overlay.edits;
@@ -152,13 +163,20 @@ function withEdit(task: CalendarTask, edit: EventEdit): CalendarTask {
 }
 
 export function applyOverlay(tasks: CalendarTask[], overlay: EventOverlay): CalendarTask[] {
-  if (overlay.deletedIds.length === 0 && Object.keys(overlay.edits).length === 0) return tasks;
+  return partitionEvents(tasks, overlay).tasks;
+}
+
+/** Keep hidden deadlines available for recovery, outside every working list and count. */
+export function partitionEvents(tasks: CalendarTask[], overlay: EventOverlay) {
+  const hiddenTasks: CalendarTask[] = [];
+  if (overlay.deletedIds.length === 0 && Object.keys(overlay.edits).length === 0) return { tasks, hiddenTasks };
   const deleted = new Set(overlay.deletedIds);
   const out: CalendarTask[] = [];
   for (const task of tasks) {
-    if (deleted.has(task.id)) continue;
-    const edit = overlay.edits[task.id];
-    out.push(edit ? withEdit(task, edit) : task);
+    const edit = !isCustomEventId(task.id) && overlay.edits[task.id];
+    const current = edit ? withEdit(task, edit) : task;
+    if (!deleted.has(task.id)) out.push(current);
+    else if (isDeadline(current)) hiddenTasks.push(current);
   }
-  return out;
+  return { tasks: out, hiddenTasks };
 }
