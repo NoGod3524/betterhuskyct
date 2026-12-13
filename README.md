@@ -78,7 +78,9 @@ BetterHuskyCT was built at UConn against HuskyCT (Blackboard), which is the awkw
 
 ## Getting your deadlines in
 
-Press **Sync** at the top right of any page. It shows when the last sync was; its panel holds the background check, the full sync and what the last sync read, course by course. If the desktop extension is missing, the panel links to its installation. Sign in to HuskyCT yourself; the extension uses that existing session and starts background checks on new installations. **Settings** (or the toolbar popup) can turn checks off, switch the optional notifications and pick which kinds of change they cover; the first time notifications are turned on, the browser's permission is asked in the extension's own panel. There is no separate Helper page; old `/helper` links redirect home. Userscripts and phones use the panel's full sync, which downloads available course files for offline access. No password is given to BetterHuskyCT.
+Press **Sync** at the top right of any page. It shows when the last sync was; its panel holds the background check, the full sync and what the last sync read, course by course. If the desktop extension is missing, the panel links to its installation. Sign in to HuskyCT yourself; the extension uses that existing session and starts background checks on new installations. **Settings** (or the toolbar popup) can turn checks off, switch the optional notifications and pick which kinds of change they cover; the first time notifications are turned on, the browser's permission is asked in the extension's own panel. There is no separate Helper page; old `/helper` links redirect home. No password is given to BetterHuskyCT.
+
+**On a phone**, import an `.ics` file exported from To-do on your computer into your calendar and check its alerts. For offline tasks, announcements and grades, transfer a JSON backup from your computer and import it under Backup. Course files are excluded. Both options require a fresh export and import to update. Manual userscript sync is under advanced options.
 
 ## How well does the date finding work?
 
@@ -188,6 +190,7 @@ src/
 │  ├─ background-deliveries.tsx                  # Validates and saves leased extension deliveries before acknowledging
 │  ├─ background-sync-button.tsx               # Compact update check, installation fallback and session status
 │  ├─ sync-status-view.tsx                       # Last-sync status and collapsible per-course reading details
+│  ├─ phone-calendar.tsx                         # Calendar export and phone reminder guidance
 │  ├─ sync-center.tsx                            # The header's Sync button and panel: the only place to sync
 │  ├─ app-notice.tsx                             # What the last action said, at the top of every page
 │  ├─ demo-note.tsx                              # The "Demo preview" line on a Courses page before the first sync

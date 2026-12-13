@@ -12,3 +12,12 @@ const ON_SERVER = () => false;
 export function useInBrowser(): boolean {
   return useSyncExternalStore(NEVER_CHANGES, IN_BROWSER, ON_SERVER);
 }
+
+export function isPhoneBrowser(): boolean {
+  return /Android|iPhone|iPad|Mobile/.test(navigator.userAgent)
+    || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+}
+
+export function usePhone(): boolean {
+  return useSyncExternalStore(NEVER_CHANGES, isPhoneBrowser, ON_SERVER);
+}

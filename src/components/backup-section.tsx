@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { Download, Send, Upload } from "lucide-react";
 
+import { PhoneCalendar } from "@/components/phone-calendar";
+import { usePhone } from "@/lib/use-in-browser";
 import { useCalendar } from "@/components/calendar-provider";
 import {
   BACKUP_MAX_BYTES,
@@ -26,6 +28,7 @@ type Step =
 /** Save everything this browser holds as one file, and load such a file back. Nothing is sent anywhere. */
 export function BackupSection({ version }: { version: string }) {
   const { locale } = useCalendar();
+  const phone = usePhone();
   const [step, setStep] = useState<Step>({ phase: "idle" });
   const [mode, setMode] = useState<RestoreMode>("merge");
   const [message, setMessage] = useState<{ text: string; bad: boolean } | null>(null);
@@ -126,6 +129,24 @@ export function BackupSection({ version }: { version: string }) {
     window.setTimeout(() => window.location.reload(), 900);
   }
 
+  const exportCard = (
+    <div className="card mt-6 p-4 sm:p-5">
+      <h3 className="font-display text-base font-semibold">{t(locale, "backup.exportTitle")}</h3>
+      <p className="mt-1 text-sm leading-6 text-[var(--muted)]">{t(locale, "backup.exportBody")}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" className="btn btn-primary" onClick={exportBackup}>
+          <Download className="h-4 w-4" aria-hidden="true" />
+          {t(locale, "backup.exportButton")}
+        </button>
+        {!phone && <button type="button" className="btn" onClick={() => void sendToPhone()}>
+          <Send className="h-4 w-4" aria-hidden="true" />
+          {t(locale, "backup.shareButton")}
+        </button>}
+      </div>
+      {!phone && <p className="mt-3 text-xs leading-5 text-[var(--muted)]">{t(locale, "backup.phoneSteps")}</p>}
+    </div>
+  );
+
   const summary = step.phase === "chosen" ? summarize(step.backup) : [];
 
   return (
@@ -136,25 +157,14 @@ export function BackupSection({ version }: { version: string }) {
       </h2>
       <p className="mt-3 text-sm leading-6 text-[var(--muted)]">{t(locale, "backup.intro")}</p>
 
-      <div className="card mt-6 p-4 sm:p-5">
-        <h3 className="font-display text-base font-semibold">{t(locale, "backup.exportTitle")}</h3>
-        <p className="mt-1 text-sm leading-6 text-[var(--muted)]">{t(locale, "backup.exportBody")}</p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <button type="button" className="btn btn-primary" onClick={exportBackup}>
-            <Download className="h-4 w-4" aria-hidden="true" />
-            {t(locale, "backup.exportButton")}
-          </button>
-          <button type="button" className="btn" onClick={() => void sendToPhone()}>
-            <Send className="h-4 w-4" aria-hidden="true" />
-            {t(locale, "backup.shareButton")}
-          </button>
-        </div>
-        <p className="mt-3 text-xs leading-5 text-[var(--muted)]">{t(locale, "backup.phoneSteps")}</p>
+      <div className="mt-5">
+        <PhoneCalendar />
       </div>
+      {!phone && exportCard}
 
-      <div className="card mt-4 p-4 sm:p-5">
+      <div id="load-backup" className="card mt-4 scroll-mt-24 p-4 sm:p-5">
         <h3 className="font-display text-base font-semibold">{t(locale, "backup.importTitle")}</h3>
-        <p className="mt-1 text-sm leading-6 text-[var(--muted)]">{t(locale, "backup.importBody")}</p>
+        <p className="mt-1 text-sm leading-6 text-[var(--muted)]">{t(locale, phone ? "phone.snapshotBody" : "backup.importBody")}</p>
         <input
           ref={picker}
           type="file"
@@ -165,7 +175,7 @@ export function BackupSection({ version }: { version: string }) {
             event.target.value = "";
           }}
         />
-        <button type="button" className="btn mt-3" onClick={() => picker.current?.click()}>
+        <button type="button" className={phone ? "btn btn-primary mt-3" : "btn mt-3"} onClick={() => picker.current?.click()}>
           <Upload className="h-4 w-4" aria-hidden="true" />
           {t(locale, "backup.chooseButton")}
         </button>
@@ -217,13 +227,13 @@ export function BackupSection({ version }: { version: string }) {
         ) : null}
       </div>
 
-      <p className="mt-4 text-xs leading-5 text-[var(--muted)]">
+      {phone && exportCard}
+      {!phone && <p className="mt-4 text-xs leading-5 text-[var(--muted)]">
         {t(locale, "backup.filesNote")}{" "}
         <Link href="/materials" className="underline underline-offset-2">
           {t(locale, "nav.materials")}
         </Link>
-      </p>
-
+      </p>}
     </section>
   );
 }

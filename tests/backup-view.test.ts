@@ -9,6 +9,7 @@ const dom = installDom();
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { CalendarProvider } = await import("../src/components/calendar-provider.tsx");
+const { SyncCenter } = await import("../src/components/sync-center.tsx");
 const { BackupSection } = await import("../src/components/backup-section.tsx");
 const { window } = dom;
 after(() => dom.uninstall());
@@ -113,5 +114,58 @@ test("a slow earlier file cannot replace the latest backup selection", async () 
     await act(async () => { finish(backupText); });
     assert.ok(view.text().includes("latest.json contains:"));
     assert.ok(!view.text().includes("old.json contains:"));
+  } finally { await view.unmount(); }
+});
+
+test("the phone sync panel leads with calendar guidance and keeps manual sync under advanced options", async () => {
+  window.localStorage.clear();
+  const restore = override(window.navigator, "userAgent", { value: "Mozilla/5.0 (iPhone; Mobile)" });
+  const container = window.document.createElement("div");
+  window.document.body.appendChild(container);
+  const root = createRoot(container as unknown as Element);
+  try {
+    await act(async () => root.render(createElement(CalendarProvider, {
+      initialNow: new Date().toISOString(), children: createElement(SyncCenter),
+    })));
+    await act(async () => { container.querySelector("button")!.click(); });
+    const panel = container.querySelector("#sync-center")!;
+    const text = panel.textContent ?? "";
+    assert.ok(text.includes(".ics") && text.indexOf(".ics") < text.indexOf("JSON"));
+    assert.ok(panel.querySelector('a[href="/backup#load-backup"]'));
+    assert.ok(!panel.querySelector('a[href="/betterhuskyct-extension.zip"]'));
+    assert.ok(!text.includes(t("en", "background.runNow")));
+    assert.ok(panel.querySelector("details summary"));
+    assert.equal(panel.querySelector("details")!.hasAttribute("open"), false);
+    assert.ok(!text.includes("Export deadlines (.ics)"), "demo deadlines must not be offered");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    restore();
+  }
+});
+
+test("phone backup prioritizes importing a snapshot and does not offer to send it back to a phone", async () => {
+  const restore = override(window.navigator, "userAgent", { value: "Mozilla/5.0 (Android; Mobile)" });
+  const view = await mount();
+  try {
+    const text = view.text();
+    assert.ok(text.includes(".ics") && text.includes("JSON"));
+    assert.ok(text.indexOf(t("en", "backup.chooseButton")) < text.indexOf(t("en", "backup.exportButton")));
+    assert.ok(!text.includes(t("en", "backup.shareButton")));
+    assert.ok(text.includes("course files") && text.includes("automatically"));
+    await view.choose({ name: "desktop.json", size: backupText.length, text: async () => backupText });
+    assert.ok(view.text().includes("desktop.json contains:"));
+  } finally { restore(); await view.unmount(); }
+});
+
+test("a desktop can send deadlines to a phone before the JSON backup options", async () => {
+  const view = await mount();
+  try {
+    const text = view.text();
+    assert.ok(text.includes(".ics") && text.indexOf(".ics") < text.indexOf("JSON"));
+    assert.ok(text.indexOf(t("en", "phone.calendar")) < text.indexOf(t("en", "backup.exportButton")));
+    assert.ok(text.includes(t("en", "phone.emptyDesktop")));
+    assert.ok(text.includes(t("en", "backup.shareButton")));
+    assert.ok(!text.includes("carries everything"));
   } finally { await view.unmount(); }
 });

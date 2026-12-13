@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { PhoneCalendar } from "@/components/phone-calendar";
+import { usePhone } from "@/lib/use-in-browser";
 import { Check, LoaderCircle, RefreshCw, TriangleAlert, X } from "lucide-react";
 
 import { BackgroundSyncButton } from "@/components/background-sync-button";
@@ -12,8 +15,6 @@ import { missedParts } from "@/lib/sync-status";
 
 /** Fired by any "Sync" link on a page, so every page sends the student to the same place. */
 export const OPEN_SYNC_EVENT = "betterhuskyct:open-sync";
-
-const noSubscribe = () => () => {};
 
 export function openSyncCenter() {
   window.dispatchEvent(new Event(OPEN_SYNC_EVENT));
@@ -30,8 +31,8 @@ export function SyncCenter() {
   const { state } = useHelperSync();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  // A phone has no extension, so the full sync is the sync there.
-  const phone = useSyncExternalStore(noSubscribe, () => /Android|iPhone|iPad|Mobile/.test(navigator.userAgent), () => false);
+  const phone = usePhone();
+  const title = t(locale, phone ? "phone.panel" : "synccenter.title");
 
   useEffect(() => {
     const show = () => setOpen(true);
@@ -72,7 +73,7 @@ export function SyncCenter() {
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
         aria-controls="sync-center"
-        aria-label={`${t(locale, "synccenter.title")} · ${label}`}
+        aria-label={`${title} · ${label}`}
         className={
           status
             ? `inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs sm:px-2.5 font-medium transition hover:bg-[var(--subtle)] ${trouble ? "text-[var(--warning)]" : "text-[var(--muted)] hover:text-[var(--ink)]"}`
@@ -89,32 +90,55 @@ export function SyncCenter() {
         <div
           id="sync-center"
           role="dialog"
-          aria-label={t(locale, "synccenter.title")}
+          aria-label={title}
           className="card fixed inset-x-3 top-14 z-40 max-h-[calc(100dvh-5rem)] overflow-y-auto p-4 shadow-lg sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[26rem]"
         >
           <div className="flex items-start justify-between gap-3">
-            <h2 className="font-display text-base font-semibold">{t(locale, "synccenter.title")}</h2>
+            <h2 className="font-display text-base font-semibold">{title}</h2>
             <button type="button" onClick={() => setOpen(false)} aria-label={t(locale, "nav.close")} className="tap-icon grid size-7 shrink-0 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--subtle)] hover:text-[var(--ink)]">
               <X size={15} />
             </button>
           </div>
 
-          <div className="mt-3">
-            <BackgroundSyncButton />
-            {!phone && <p className="mt-2 text-xs leading-5 text-[var(--muted)]">{t(locale, "synccenter.auto")}</p>}
-          </div>
-
-          <div className="mt-4 border-t border-[var(--line)] pt-4" id="full-sync">
-            <p className="text-sm font-semibold">{t(locale, "synccenter.fullTitle")}</p>
-            <p className="mt-1 text-xs leading-5 text-[var(--muted)]">{t(locale, "synccenter.fullBody")}</p>
-            <div className="mt-3">
-              <HelperSyncButton variant="big" quiet={!phone} />
-            </div>
-          </div>
-
-          <div className="mt-2 border-t border-[var(--line)]">
-            <SyncStatusDetails />
-          </div>
+          {phone ? (
+            <>
+              <div className="mt-3">
+                <PhoneCalendar onExport={() => setOpen(false)} />
+              </div>
+              <div className="mt-4">
+                <h3 className="text-sm font-semibold">{t(locale, "phone.snapshot")}</h3>
+                <p className="mt-1 text-xs leading-5 text-[var(--muted)]">{t(locale, "phone.snapshotBody")}</p>
+                <Link href="/backup#load-backup" className="btn btn-quiet mt-2" onClick={() => setOpen(false)}>
+                  {t(locale, "phone.load")}
+                </Link>
+              </div>
+              <details className="mt-4 border-t border-[var(--line)] pt-3 text-sm">
+                <summary className="cursor-pointer font-medium">{t(locale, "phone.advanced")}</summary>
+                <p className="my-2 text-xs leading-5 text-[var(--muted)]">{t(locale, "background.manualOnly")}</p>
+                <HelperSyncButton variant="big" quiet />
+              </details>
+            </>
+          ) : (
+            <>
+              <div className="mt-3">
+                <BackgroundSyncButton />
+                <p className="mt-2 text-xs leading-5 text-[var(--muted)]">{t(locale, "synccenter.auto")}</p>
+                <Link href="/backup" className="tap-link mt-2 inline-flex text-xs font-medium text-[var(--link)] hover:underline" onClick={() => setOpen(false)}>
+                  {t(locale, "phone.desktopLink")}
+                </Link>
+              </div>
+              <div className="mt-4 border-t border-[var(--line)] pt-4" id="full-sync">
+                <p className="text-sm font-semibold">{t(locale, "synccenter.fullTitle")}</p>
+                <p className="mt-1 text-xs leading-5 text-[var(--muted)]">{t(locale, "synccenter.fullBody")}</p>
+                <div className="mt-3">
+                  <HelperSyncButton variant="big" quiet />
+                </div>
+              </div>
+              <div className="mt-2 border-t border-[var(--line)]">
+                <SyncStatusDetails />
+              </div>
+            </>
+          )}
         </div>
       ) : null}
     </div>

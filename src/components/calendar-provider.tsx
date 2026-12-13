@@ -165,6 +165,7 @@ type CalendarContextValue = {
   clearNotice: () => void;
   clearSavedData: () => void;
   exportTasks: () => void;
+  canExportCalendar: boolean;
   exportCalendar: () => void;
   /** Deadlines the teacher moved recently, by task id, until dismissed or a week old. */
   moveNotices: MoveLog;
@@ -584,9 +585,14 @@ export function CalendarProvider({
     downloadFile(new Blob([CSV_BOM + tasksToCsv(tasks, doneIds)], { type: "text/csv;charset=utf-8" }), exportFileName(now));
   }
 
+  // An unsynced browser may contain personal tasks alongside the example deadlines.
+  const calendarDeadlines = useMemo(() => deadlinesToRemind(
+    isImported ? tasks : tasks.filter((task) => isCustomEventId(task.id)), doneIds, now,
+  ), [isImported, tasks, doneIds, now]);
+
   /** The open deadlines as an .ics file, so the phone's own calendar reminds with this app closed. */
   function exportCalendar() {
-    const due = deadlinesToRemind(tasks, doneIds, now);
+    const due = calendarDeadlines;
     setError(null);
     if (due.length === 0) {
       setNotice(t(locale, "notices.icsNothing"));
@@ -654,6 +660,7 @@ export function CalendarProvider({
     clearNotice,
     clearSavedData,
     exportTasks,
+    canExportCalendar: calendarReady && calendarDeadlines.length > 0,
     exportCalendar,
     moveNotices: activeNotices(edits.moveLog, now),
     dismissMoveNotice: edits.dismissMoveNotice,
