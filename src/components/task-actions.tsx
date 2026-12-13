@@ -8,7 +8,7 @@ import { EventForm } from "@/components/calendar-event-form";
 import type { CalendarTask } from "@/lib/calendar-types";
 import { t } from "@/lib/i18n";
 
-export function TaskActions({ task, hasNote }: { task: CalendarTask; hasNote: boolean }) {
+export function TaskActions({ task, hasNote, missingCourse }: { task: CalendarTask; hasNote: boolean; missingCourse: boolean }) {
   const { locale, hideEvent } = useCalendar();
   const [placement, setPlacement] = useState<"above" | "below" | null>(null);
   const open = placement !== null;
@@ -45,11 +45,16 @@ export function TaskActions({ task, hasNote }: { task: CalendarTask; hasNote: bo
   return (
     <div
       ref={container}
-      className="relative -mr-1.5 -mt-1 shrink-0"
+      className="relative -mr-1.5 -mt-1 flex shrink-0 items-center gap-1"
       onKeyDown={(event) => {
         if (open && event.key === "Escape") close();
       }}
     >
+      {missingCourse && (
+        <button type="button" className="tap-link text-xs font-medium text-[var(--link)] hover:underline" onClick={() => edit("edit")}>
+          {t(locale, "course.set")}
+        </button>
+      )}
       <button
         ref={trigger}
         type="button"

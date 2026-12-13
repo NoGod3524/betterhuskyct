@@ -191,10 +191,10 @@ src/
 │  ├─ sync-center.tsx                            # The header's Sync button and panel: the only place to sync
 │  ├─ app-notice.tsx                             # What the last action said, at the top of every page
 │  ├─ demo-note.tsx                              # The "Demo preview" line on a Courses page before the first sync
-│  ├─ connect-section.tsx                        # Connected calendars, course list, how to connect
+│  ├─ connect-section.tsx                        # Optional manual course labels and defaults
 │  ├─ todo-section.tsx                           # The to-do list: open work by when, done work apart
 │  ├─ task-card.tsx, task-actions.tsx            # Task details, notes, editing, hiding and the course link
-│  ├─ course-picker.tsx                          # Per-task course override
+│  ├─ course-picker.tsx                          # Course selection in the task editor
 │  ├─ task-overview.tsx                          # Counts of what is open: next 7 days, overdue, undated
 │  ├─ exam-list.tsx                              # The exams still ahead, with the days left
 │  ├─ quick-add.tsx                              # Add a to-do from the overview

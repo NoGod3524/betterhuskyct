@@ -32,11 +32,9 @@ import {
   SUBSCRIPTIONS_STORAGE_KEY,
   latestImportAt,
   mergeTasks,
-  removeSubscription as removeSubscriptionFrom,
   restoreSubscriptions,
   saveSubscriptions,
   taskOwnerIndex,
-  updateSubscription,
   type Subscription,
 } from "@/lib/subscriptions";
 import { watchClock } from "@/lib/clock";
@@ -85,6 +83,9 @@ import {
   EMPTY_COURSE_BOOK,
   COURSES_STORAGE_KEY,
   courseIdForTask,
+  correctTaskCourse,
+  MAX_COURSES,
+  type CourseChoice,
   labelForTask,
   restoreCourseBook,
   saveCourseBook,
@@ -141,6 +142,7 @@ type CalendarContextValue = {
   ) => void;
   dropCourse: (courseId: string) => void;
   setDefaultCourse: (courseId: string | null) => void;
+  editTaskCourse: (taskId: string, choice: CourseChoice, changes: EventEdit) => void;
   setTaskCourse: (taskId: string, courseId: string | null) => void;
   followDefaultCourse: (taskId: string) => void;
   courseIdForTask: (taskId: string) => string | null | undefined;
@@ -157,8 +159,6 @@ type CalendarContextValue = {
   restoredFromStorage: boolean;
 
   subscriptions: Subscription[];
-  addFeedCourse: (subscriptionId: string, courseId: string | null) => void;
-  dropSubscription: (subscriptionId: string) => void;
 
   notice: string | null;
   error: string | null;
@@ -269,13 +269,6 @@ export function CalendarProvider({
       setError(t(locale, "errors.saveFailed"));
       return false;
     }
-  }
-
-  function commitSubscriptions(next: Subscription[]): boolean {
-    if (!saveChange(() => saveSubscriptions(window.localStorage, next))) return false;
-    subscriptionsRef.current = next;
-    setSubscriptions(next);
-    return true;
   }
 
   const book = useCourseBook(saveChange);
@@ -412,21 +405,6 @@ export function CalendarProvider({
     } catch { setError(t(locale, "errors.saveFailed")); }
   }
 
-  /** Files a feed under a course, so its rows carry the right label. */
-  function addFeedCourse(subscriptionId: string, courseId: string | null) {
-    commitSubscriptions(updateSubscription(subscriptionsRef.current, subscriptionId, { courseId }));
-  }
-
-  function dropSubscription(subscriptionId: string) {
-    const next = removeSubscriptionFrom(subscriptionsRef.current, subscriptionId);
-    if (!commitSubscriptions(next)) return;
-    if (next.length === 0) {
-      setDemoMode(true);
-      setRestoredFromStorage(false);
-      setCompletedIds(restoreTicks("demo", null));
-    }
-  }
-
   // Which ticks go into the merge and what the screen shows afterwards are
   // decided by `planSyncApply`; this only writes the result. Shared by the
   // helper's direct `postMessage` and the extension's background runs.
@@ -526,7 +504,6 @@ export function CalendarProvider({
       setError(null);
       setNotice(
         t(locale, "sync.appliedFromHelper", {
-          calendars: merged.addedFeeds,
           added: merged.addedEvents,
           updated: merged.updatedEvents,
           tasks: merged.completedIds.size,
@@ -650,6 +627,16 @@ export function CalendarProvider({
     editCourse: book.editCourse,
     dropCourse: book.dropCourse,
     setDefaultCourse: book.setDefaultCourse,
+    editTaskCourse(taskId, choice, changes) {
+      const next = correctTaskCourse(courseBook, taskId, choice);
+      if (!next) throw new Error(t(locale, "course.limit", { max: MAX_COURSES }));
+      const stage = (writer: StorageWriter) => saveCourseBook(writer, next);
+      if (Object.keys(changes).length) edits.editEvent(taskId, changes, stage);
+      else if (!saveChange(() => writeStorageBatch(window.localStorage, stage))) {
+        throw new Error(t(locale, "errors.saveFailed"));
+      }
+      setCourseBook(next);
+    },
     setTaskCourse: book.setTaskCourse,
     followDefaultCourse: book.followDefaultCourse,
     courseIdForTask: (taskId: string) => courseIdForTask(courseBook, taskId),
@@ -662,8 +649,6 @@ export function CalendarProvider({
     hasSavedImport: hasSubscriptions || isImported,
     restoredFromStorage,
     subscriptions,
-    addFeedCourse,
-    dropSubscription,
     notice,
     error,
     clearNotice,

@@ -185,10 +185,10 @@ src/
 │  ├─ sync-center.tsx                            # 顶栏的同步按钮和面板：唯一的同步入口
 │  ├─ app-notice.tsx                             # 上一个操作的结果，显示在每个页面顶部
 │  ├─ demo-note.tsx                              # 首次同步前课程区各页的「演示预览」提示
-│  ├─ connect-section.tsx                        # 已连接的日历、课程列表、怎么连接
+│  ├─ connect-section.tsx                        # 手动课程标签与默认课程
 │  ├─ todo-section.tsx                           # 待办列表：未完成的按时间，已完成的另放
 │  ├─ task-card.tsx, task-actions.tsx            # 任务详情、备注、编辑、隐藏和课程链接
-│  ├─ course-picker.tsx                          # 单条任务的课程覆盖
+│  ├─ course-picker.tsx                          # 任务编辑器里的课程选择
 │  ├─ task-overview.tsx                          # 未完成的计数：未来 7 天、逾期、无日期
 │  ├─ exam-list.tsx                              # 还没到的考试和剩余天数
 │  ├─ quick-add.tsx                              # 在总览里加一条待办

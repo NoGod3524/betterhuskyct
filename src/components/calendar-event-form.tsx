@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { RotateCcw, Trash2, X } from "lucide-react";
 
 import { useCalendar } from "@/components/calendar-provider";
+import { CoursePicker } from "@/components/course-picker";
+import type { CourseChoice } from "@/lib/courses";
 import type { CalendarTask } from "@/lib/calendar-types";
 import { isCustomEventId } from "@/lib/custom-events";
 import { changesToEvent, draftFrom, emptyDraft, localInstant, validDraftTime } from "@/lib/event-draft";
@@ -21,13 +23,15 @@ export type EventFormTarget = { mode: "add"; date: Date } | { mode: "edit"; task
  * correction to an imported one goes into the overlay, so the next collection still finds it.
  */
 export function EventForm({ target, onClose }: { target: EventFormTarget; onClose: () => void }) {
-  const { locale, editEvent, addCustomEvent, restoreEvent, deleteEvent, isEventEdited, eventNoteFor } = useCalendar();
+  const { locale, courseIdForTask, editTaskCourse, editEvent, addCustomEvent, restoreEvent, deleteEvent, isEventEdited, eventNoteFor } = useCalendar();
   const [original] = useState(() =>
     target.mode === "add" ? emptyDraft(target.date) : draftFrom(target.task, eventNoteFor(target.task.id)),
   );
   const [draft, setDraft] = useState(original);
   const [formError, setFormError] = useState<string | null>(null);
   const card = target.mode === "edit" ? target.card : undefined;
+  const [initialCourse] = useState(() => target.mode === "edit" ? courseIdForTask(target.task.id) : undefined);
+  const [choice, setChoice] = useState<CourseChoice>(initialCourse);
   const noteOnly = card === "note";
   const heading = noteOnly ? t(locale, original.note ? "task.editNote" : "task.addNote")
     : card ? t(locale, "task.edit") : t(locale, target.mode === "add" ? "calendar.newEvent" : "calendar.editEvent");
@@ -55,7 +59,13 @@ export function EventForm({ target, onClose }: { target: EventFormTarget; onClos
     }
     if (target.mode === "edit") {
       const changes = changesToEvent(original, draft);
-      if (Object.keys(changes).length === 0) onClose();
+      if (card === "edit" && choice !== initialCourse) {
+        if (choice && typeof choice === "object" && !choice.code.trim()) {
+          setFormError(t(locale, "course.required"));
+          return;
+        }
+        saveDraftChange(() => editTaskCourse(target.task.id, choice, changes));
+      } else if (Object.keys(changes).length === 0) onClose();
       else saveDraftChange(() => editEvent(target.task.id, changes));
       return;
     }
@@ -120,6 +130,7 @@ export function EventForm({ target, onClose }: { target: EventFormTarget; onClos
               />
             </label>
 
+            {card === "edit" && <CoursePicker value={choice} onChange={setChoice} className={fieldClass()} />}
             {!card && <label className="grid gap-1 text-xs font-medium text-[var(--muted)]">
               {t(locale, "calendar.fieldCourse")}
               <input

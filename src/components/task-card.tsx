@@ -5,7 +5,6 @@ import { CalendarClock, Clock3, MapPin, X } from "lucide-react";
 
 import { useCalendar } from "@/components/calendar-provider";
 import { CourseOutlineLink } from "@/components/course-outline-link";
-import { CoursePicker } from "@/components/course-picker";
 import { TaskActions, TaskNote } from "@/components/task-actions";
 import type { CalendarTask, TaskGroup } from "@/lib/calendar-types";
 import { chipStyle } from "@/lib/course-colors";
@@ -64,12 +63,9 @@ export function TaskCard({
   onToggleComplete: (taskId: string) => void;
   locale: Locale;
 }) {
-  const { courseLabelFor, courseColorFor, moveNotices, dismissMoveNotice, eventNoteFor, isImported } = useCalendar();
+  const { courseIdForTask, courseLabelFor, courseColorFor, moveNotices, dismissMoveNotice, eventNoteFor, isImported } = useCalendar();
   const moved = moveNotices[task.id];
   const inBrowser = useInBrowser();
-  // Blackboard exports no course name on graded items. Rather than invent one,
-  // fall back to the user's pick, then the feed, then the default course — and
-  // show nothing when none of them applies.
   const course = courseLabelFor(task);
   const checkboxId = useId();
   const editable = inBrowser && (isImported || isCustomEventId(task.id));
@@ -117,7 +113,9 @@ export function TaskCard({
                 {t(locale, "badge.dueSoon")}
               </span>
             ) : null}
-            {editable && <TaskActions task={task} hasNote={Boolean(note)} />}
+            {editable && (
+              <TaskActions task={task} hasNote={Boolean(note)} missingCourse={!course && courseIdForTask(task.id) !== null} />
+            )}
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-[var(--muted)]">
             {course && (
@@ -164,7 +162,6 @@ export function TaskCard({
               </button>
             </p>
           ) : null}
-          <CoursePicker taskId={task.id} className="mt-2.5" />
         </div>
       </div>
     </article>
