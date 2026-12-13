@@ -174,6 +174,7 @@ src/
 │  ├─ courses-section.tsx                        # /courses: one card per course, with what is new and next
 │  ├─ course-page.tsx                            # One course's page: activity, work, announcements, files, grades
 │  ├─ use-course-list.ts                         # Every course by code, gathered from all the data
+│  ├─ course-outline-link.tsx                    # Link from a task or course to its HuskyCT content
 │  ├─ helper-sync-button.tsx                     # The Sync button: opens HuskyCT and follows the helper's progress
 │  ├─ privacy-section.tsx                         # The helper's privacy policy, which the stores link to
 │  ├─ backup-section.tsx                         # Download a backup; load one, merged or replacing
@@ -223,6 +224,7 @@ src/
    ├─ task-status.ts                             # Which deadlines the gradebook says are done, and why
    ├─ reminders.ts, quick-add.ts, search.ts, seen.ts# Due-soon detection; the add form; search; what is new
    ├─ course-key.ts                              # A course's one name across sources, its address and tabs
+   ├─ course-outline.ts                          # Match HuskyCT course IDs across sources without guessing a section
    ├─ export.ts                                  # CSV export
    ├─ download.ts                                # Hands the browser a file to save
    ├─ demo-content.ts                            # Example announcements, files and grades for the demo's courses

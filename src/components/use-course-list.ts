@@ -3,10 +3,13 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { useCalendar } from "@/components/calendar-provider";
-import { DELIVERY_EVENT } from "@/components/helper-deliveries";
+import { DELIVERY_EVENT, type DeliveryDetail } from "@/components/helper-deliveries";
+import { useSyncStatus } from "@/components/sync-status-view";
 import { useChanges } from "@/components/use-changes";
 import { isDeadline, type CalendarTask } from "@/lib/calendar-types";
 import { courseKey } from "@/lib/course-key";
+import { courseOutlineLookup } from "@/lib/course-outline";
+import { isCustomEventId } from "@/lib/custom-events";
 import { dueTimestamp, startOfLocalDay } from "@/lib/date-utils";
 import { parseStoredGrades, summarizeCourse, type GradesSnapshot } from "@/lib/grades";
 import { GRADES_CHANGED, GRADES_STORAGE_KEY } from "@/lib/grades-store";
@@ -36,30 +39,45 @@ function readGrades(): GradesSnapshot | null {
 }
 
 /** The course files' index, read again whenever the helper delivers. Null until read, or if storage is blocked. */
-function useMaterialsIndex(): { index: MaterialsIndex | null; loaded: boolean } {
+function useMaterialsIndex() {
   const [index, setIndex] = useState<MaterialsIndex | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   useEffect(() => {
-    let alive = true;
+    let revision = 0;
+    const store = openMaterialsStore();
     const load = () => {
-      void openMaterialsStore()
+      const request = ++revision;
+      void store
         .then((store) => store.getIndex())
         .then((next) => {
-          if (alive) setIndex(next);
+          if (request === revision) setIndex(next);
         })
         .catch(() => undefined)
         .finally(() => {
-          if (alive) setLoaded(true);
+          if (request === revision) {
+            setLoaded(true);
+            setRefreshing(false);
+          }
         });
     };
+    const refresh = (event: Event) => {
+      const detail = (event as CustomEvent<DeliveryDetail>).detail;
+      // The directory changes at the start and end of a delivery, not for every file.
+      if (detail?.kind !== "materials") return;
+      const { phase, stored, failed } = detail.state;
+      if (phase !== "done" && !(phase === "receiving" && stored + failed === 0)) return;
+      setRefreshing(true);
+      load();
+    };
     load();
-    window.addEventListener(DELIVERY_EVENT, load);
+    window.addEventListener(DELIVERY_EVENT, refresh);
     return () => {
-      alive = false;
-      window.removeEventListener(DELIVERY_EVENT, load);
+      revision++;
+      window.removeEventListener(DELIVERY_EVENT, refresh);
     };
   }, []);
-  return { index, loaded };
+  return { index, loaded, refreshing };
 }
 
 function useGrades(): { grades: GradesSnapshot | null; loaded: boolean } {
@@ -81,15 +99,36 @@ function useGrades(): { grades: GradesSnapshot | null; loaded: boolean } {
   return { grades, loaded };
 }
 
+const directOnly = courseOutlineLookup({});
+
+/** Read each source once per list. Never guess a section while the other sources are loading. */
+export function useCourseSources() {
+  const { calendarReady, isImported, tasks, courseLabelFor, subscriptions, announcements } = useCalendar();
+  const status = useSyncStatus();
+  const { index: materials, loaded: materialsLoaded, refreshing } = useMaterialsIndex();
+  const { grades, loaded: gradesLoaded } = useGrades();
+  const ready = calendarReady && materialsLoaded && gradesLoaded;
+  // A real gradebook or directory can arrive before the first calendar.
+  const demoCodes = useMemo(() => isImported ? [] : tasks
+    .filter((task) => !isCustomEventId(task.id))
+    .map((task) => courseLabelFor(task)?.code), [isImported, tasks, courseLabelFor]);
+  const lookup = useMemo(() => courseOutlineLookup({
+    subscriptions,
+    announcements,
+    courses: [...(grades?.courses ?? []), ...(materials?.courses ?? []), ...(status?.courses ?? [])],
+    demoCodes,
+  }), [subscriptions, announcements, grades, materials, status, demoCodes]);
+  return { ready, materials, grades, outlineFor: ready && !refreshing ? lookup : directOnly };
+}
+
 /**
  * Every course the student has, by code, with what is waiting in each. A course is any code that
  * shows up in the deadlines, announcements, files, grades or changes, so nothing has to be set up.
  */
-export function useCourseList(): { ready: boolean; courses: CourseSummary[] } {
-  const { calendarReady, tasks, doneIds, now, courseLabelFor, courseColorFor, announcements, courses: courseBook } = useCalendar();
+export function useCourseList() {
+  const { tasks, doneIds, now, courseLabelFor, courseColorFor, announcements, courses: courseBook } = useCalendar();
   const changes = useChanges();
-  const { index: materials, loaded: materialsLoaded } = useMaterialsIndex();
-  const { grades, loaded: gradesLoaded } = useGrades();
+  const { ready, materials, grades, outlineFor } = useCourseSources();
 
   const courses = useMemo(() => {
     const byKey = new Map<string, CourseSummary>();
@@ -135,5 +174,5 @@ export function useCourseList(): { ready: boolean; courses: CourseSummary[] } {
     return [...byKey.values()].sort((left, right) => left.key.localeCompare(right.key));
   }, [tasks, doneIds, now, courseLabelFor, courseColorFor, announcements, courseBook, changes.store, materials, grades]);
 
-  return { ready: calendarReady && changes.ready && materialsLoaded && gradesLoaded, courses };
+  return { ready: ready && changes.ready, courses, outlineFor };
 }

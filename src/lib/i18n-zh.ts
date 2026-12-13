@@ -16,6 +16,7 @@ export const zhCN: Record<TranslationKey, string> = {
   "settings.appearance": "语言和外观",
   "changes.courseEmpty": "这门课最近没有变化。",
   "course.notFound": "你的数据里没有这门课。可能已经结课，或者链接来自另一个浏览器。",
+  "course.openInHuskyct": "在 HuskyCT 打开",
   "course.tab.tasks": "待办",
   "course.tab.activity": "动态",
   "courses.emptyBody": "同步一次，你上的每门课都会出现在这里。",

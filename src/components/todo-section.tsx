@@ -11,11 +11,13 @@ import { useCalendar } from "@/components/calendar-provider";
 import { ExamList } from "@/components/exam-list";
 import { TaskOverview } from "@/components/task-overview";
 import { QuickAdd } from "@/components/quick-add";
-import { courseKey } from "@/lib/course-key";
 import { useDecisions, useVersionStore } from "@/components/use-announcement-state";
+import { useCourseSources } from "@/components/use-course-list";
 import { TaskCard } from "@/components/task-card";
 import { UndatedTodoList } from "@/components/undated-todo-list";
 import { isDeadline, type CalendarTask } from "@/lib/calendar-types";
+import { courseKey } from "@/lib/course-key";
+import type { CourseOutlineLookup } from "@/lib/course-outline";
 import { formatDate } from "@/lib/format-date";
 import { dueTimestamp } from "@/lib/date-utils";
 import { t, type Locale, type TranslationKey } from "@/lib/i18n";
@@ -37,6 +39,11 @@ export function dueLabel(task: CalendarTask, locale: Locale): string {
   return formatDate(new Date(due), locale, { weekday: "short", time: !task.allDay });
 }
 
+export function TodoSection() {
+  const { outlineFor } = useCourseSources();
+  return <TodoList outlineFor={outlineFor} />;
+}
+
 /**
  * The to-do list: every deadline still to hand in, nearest first, what is
  * overdue on top, and what is done set apart.
@@ -46,7 +53,7 @@ export function dueLabel(task: CalendarTask, locale: Locale): string {
  * list is a list of what is left rather than a chore of ticking boxes. A tick is
  * still there for the rest, and for reopening one the gradebook got wrong.
  */
-export function TodoSection({ course: fixedCourse = null }: { /** On a course's page: only its work, with nothing else around it. */ course?: string | null } = {}) {
+export function TodoList({ course: fixedCourse = null, outlineFor }: { course?: string | null; outlineFor: CourseOutlineLookup }) {
   const { now, locale, tasks, doneIds, doneLabelFor, toggleTaskCompletion, courseLabelFor, courseColorFor, hasGrades, announcements, exportTasks, exportCalendar } = useCalendar();
   const plan = useAiPlan();
   const versions = useVersionStore();
@@ -94,6 +101,7 @@ export function TodoSection({ course: fixedCourse = null }: { /** On a course's 
     <TaskCard
       key={task.id}
       task={task}
+      outlineFor={outlineFor}
       group="week"
       now={now}
       completed={doneIds.has(task.id)}

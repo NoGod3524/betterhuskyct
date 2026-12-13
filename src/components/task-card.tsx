@@ -3,9 +3,11 @@
 import { CalendarClock, Clock3, MapPin, X } from "lucide-react";
 
 import { useCalendar } from "@/components/calendar-provider";
+import { CourseOutlineLink } from "@/components/course-outline-link";
 import { CoursePicker } from "@/components/course-picker";
 import type { CalendarTask, TaskGroup } from "@/lib/calendar-types";
 import { chipStyle } from "@/lib/course-colors";
+import type { CourseOutlineLookup } from "@/lib/course-outline";
 import { formatTaskTime, isDueSoon } from "@/lib/calendar-view";
 import { t, type Locale } from "@/lib/i18n";
 import { useInBrowser } from "@/lib/use-in-browser";
@@ -36,6 +38,7 @@ function movedTime(iso: string, locale: Locale): string {
 
 export function TaskCard({
   task,
+  outlineFor,
   group,
   now,
   completed,
@@ -46,6 +49,7 @@ export function TaskCard({
   locale,
 }: {
   task: CalendarTask;
+  outlineFor: CourseOutlineLookup;
   group: TaskGroup["key"];
   now: Date;
   completed: boolean;
@@ -128,6 +132,7 @@ export function TaskCard({
               <Clock3 size={12} />
               {inBrowser ? (timeLabel ?? formatTaskTime(task, group, locale)) : null}
             </span>
+            <CourseOutlineLink href={outlineFor(course?.code, task.sourceCourseId)} locale={locale} />
             {task.location && (
               <span className="flex max-w-full items-center gap-1 truncate" title={task.location}>
                 <MapPin size={12} className="shrink-0" />

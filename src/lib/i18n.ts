@@ -18,6 +18,7 @@ const en = {
   "settings.appearance": "Language and look",
   "changes.courseEmpty": "Nothing has changed in this course lately.",
   "course.notFound": "This course is not in your data. It may have ended, or the link is from another browser.",
+  "course.openInHuskyct": "Open in HuskyCT",
   "course.tab.tasks": "To-do",
   "course.tab.activity": "Activity",
   "courses.emptyBody": "Sync once and every course you are in shows up here.",

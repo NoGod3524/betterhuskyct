@@ -168,6 +168,7 @@ src/
 │  ├─ courses-section.tsx                        # /courses：每门课一张卡片，显示新变化和下一个截止
 │  ├─ course-page.tsx                            # 单门课的页面：动态、作业、公告、课件、成绩
 │  ├─ use-course-list.ts                         # 从所有数据里按课程代码汇总出的课程列表
+│  ├─ course-outline-link.tsx                    # 从任务卡片或课程页打开 HuskyCT 课程内容
 │  ├─ helper-sync-button.tsx                     # 同步按钮：打开 HuskyCT 并跟随助手的进度
 │  ├─ privacy-section.tsx                         # 助手的隐私政策，商店页面会链接到它
 │  ├─ backup-section.tsx                         # 下载备份；读入备份，合并或替换
@@ -217,6 +218,7 @@ src/
    ├─ task-status.ts                             # 成绩册说哪些 deadline 已经完成，以及原因
    ├─ reminders.ts, quick-add.ts, search.ts, seen.ts# 快到期检测；添加表单；搜索；「新」标记
    ├─ course-key.ts                              # 课程在各数据源里的统一名字、网址和标签
+   ├─ course-outline.ts                          # 汇总各数据源中的 HuskyCT 课程 ID，避免同号课程跳错教学班
    ├─ export.ts                                  # CSV 导出
    ├─ download.ts                                # 让浏览器保存一个文件
    ├─ demo-content.ts                            # 演示课程的示例公告、课件和成绩
