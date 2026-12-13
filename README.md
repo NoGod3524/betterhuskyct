@@ -195,7 +195,7 @@ src/
 │  ├─ todo-section.tsx                           # The to-do list: open work by when, done work apart
 │  ├─ task-card.tsx, task-actions.tsx            # Task details, notes, editing, hiding and the course link
 │  ├─ course-picker.tsx                          # Course selection in the task editor
-│  ├─ task-overview.tsx                          # Counts of what is open: next 7 days, overdue, undated
+│  ├─ task-overview.tsx                          # Seven-day filter for open deadlines
 │  ├─ exam-list.tsx                              # The exams still ahead, with the days left
 │  ├─ quick-add.tsx                              # Add a to-do from the overview
 │  ├─ undated-todo-list.tsx                      # To-dos with no date, as their own group
@@ -224,7 +224,7 @@ src/
    ├─ event-overlay.ts, custom-events.ts, event-draft.ts # Hidden tasks, personal events and edits to individual fields
    ├─ completion-storage.ts                      # Versioned localStorage for completed task IDs
    ├─ courses.ts, course-catalogue.ts, course-colors.ts# Course list and overrides; UConn catalogue titles; each course's colour
-   ├─ todo.ts, task-overview.ts, exams.ts, undated-todos.ts# The to-do list's sections; counts; exams ahead; to-dos with no date
+   ├─ todo.ts, task-overview.ts, exams.ts, undated-todos.ts# The to-do list's sections; daily deadlines; exams ahead; to-dos with no date
    ├─ task-status.ts                             # Which deadlines the gradebook says are done, and why
    ├─ terms.ts                                   # Course IDs, term boundaries and archived views
    ├─ reminders.ts, quick-add.ts, search.ts, seen.ts# Deadline scheduling; the add form; search; what is new

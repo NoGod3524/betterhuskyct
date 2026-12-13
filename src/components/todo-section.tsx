@@ -19,6 +19,8 @@ import { isDeadline, type CalendarTask } from "@/lib/calendar-types";
 import { courseKey } from "@/lib/course-key";
 import type { CourseOutlineLookup } from "@/lib/course-outline";
 import { formatDate } from "@/lib/format-date";
+import { dueWeek } from "@/lib/task-overview";
+import { useInBrowser } from "@/lib/use-in-browser";
 import { dueTimestamp } from "@/lib/date-utils";
 import { t, type Locale, type TranslationKey } from "@/lib/i18n";
 import { linkNotices } from "@/lib/announcement-decisions";
@@ -69,6 +71,8 @@ export function TodoList({ course: fixedCourse = null, outlineFor }: { course?: 
       ).length,
     [decisions, announcements, versions, plan?.undated, tasks],
   );
+  const inBrowser = useInBrowser();
+  const [pickedDay, setDay] = useState<string | null>(null);
   const [pickedCourse, setCourse] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
@@ -92,7 +96,13 @@ export function TodoList({ course: fixedCourse = null, outlineFor }: { course?: 
     return { shown: scoped(tasks), hidden: scoped(hiddenTasks) };
   }, [tasks, hiddenTasks, course, fixedCourse, courseLabelFor]);
   const todo = useMemo(() => buildTodo(shown, doneIds, now, !!scope.selected), [shown, doneIds, now, scope.selected]);
-  const empty = todo.openCount === 0 && todo.done.length === 0;
+  const days = useMemo(() => inBrowser && !fixedCourse ? dueWeek(todo.open, now) : [],
+    [inBrowser, fixedCourse, todo.open, now]);
+  const selected = days.find((day) => day.key === pickedDay);
+  const sections = selected
+    ? [{ key: selected.key, title: formatDate(selected.date, locale, { weekday: "long" }), accent: "bg-[var(--blue)]", rows: selected.tasks }]
+    : SECTIONS.map(({ key, title, accent }) => ({ key, title: t(locale, title), accent, rows: todo.open[key] }));
+  const empty = selected ? selected.tasks.length === 0 : todo.openCount === 0 && todo.done.length === 0;
 
   // The whole term, not the window above, and not narrowed by the course filter.
   const completion = useMemo(
@@ -157,8 +167,6 @@ export function TodoList({ course: fixedCourse = null, outlineFor }: { course?: 
 
       <ExamList />
 
-      <TaskOverview renderTask={(task, overdue) => card(task, overdue)} />
-
       {completion.overall.total > 0 ? (
         <div className="mt-4 max-w-md">
           <div className="flex items-baseline justify-between gap-3 text-xs">
@@ -210,39 +218,42 @@ export function TodoList({ course: fixedCourse = null, outlineFor }: { course?: 
         </div>
       ) : null}
 
+      {days.length > 0 && (
+        <TaskOverview days={days} selected={selected} onChange={setDay} locale={locale} />
+      )}
         </>
       )}
 
       {empty ? (
         <div className="mt-4 rounded-xl border border-dashed border-[var(--line-strong)] p-6">
-          <p className="text-sm font-semibold text-[var(--ink)]">{t(locale, course ? "todo.nothingInCourse" : "todo.emptyTitle")}</p>
-          {course || hidden.length ? null : <p className="mt-1 text-sm text-[var(--muted)]">{t(locale, "todo.emptyBody")}</p>}
+          <p className="text-sm font-semibold text-[var(--ink)]">{t(locale, selected ? "overview.emptyDay" : course ? "todo.nothingInCourse" : "todo.emptyTitle")}</p>
+          {selected || course || hidden.length ? null : <p className="mt-1 text-sm text-[var(--muted)]">{t(locale, "todo.emptyBody")}</p>}
         </div>
       ) : (
         <div className="mt-4 space-y-6">
-          {todo.openCount === 0 ? (
+          {!selected && todo.openCount === 0 ? (
             <div className="flex items-center gap-2.5 rounded-lg bg-[var(--success-soft)] px-3.5 py-2.5 text-sm font-medium text-[var(--success)]" role="status">
               <Check size={17} aria-hidden />
               {t(locale, "todo.allDone")}
             </div>
           ) : null}
 
-          {SECTIONS.map(({ key, title, accent }) =>
-            todo.open[key].length === 0 ? null : (
+          {sections.map(({ key, title, accent, rows }) =>
+            rows.length === 0 ? null : (
               <div key={key}>
                 <div className="mb-2.5 flex items-center gap-2">
                   <span className={`size-2 shrink-0 rounded-full ${accent}`} />
-                  <h3 className="text-sm font-semibold">{t(locale, title)}</h3>
+                  <h3 className="text-sm font-semibold">{title}</h3>
                   <span className="rounded-md bg-[var(--subtle)] px-1.5 py-0.5 text-xs font-medium tabular-nums text-[var(--muted)]">
-                    {todo.open[key].length}
+                    {rows.length}
                   </span>
                 </div>
-                <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">{todo.open[key].map((task) => card(task, key === "overdue"))}</div>
+                <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">{rows.map((task) => card(task, key === "overdue"))}</div>
               </div>
             ),
           )}
 
-          {todo.done.length > 0 ? (
+          {!selected && todo.done.length > 0 ? (
             <div>
               <button
                 type="button"
@@ -265,11 +276,13 @@ export function TodoList({ course: fixedCourse = null, outlineFor }: { course?: 
         </div>
       )}
 
-      <div className="mt-6 empty:hidden">
-        <UndatedTodoList locale={locale} course={fixedCourse ?? course} />
-      </div>
+      {!selected && (
+        <div className="mt-6 empty:hidden">
+          <UndatedTodoList locale={locale} course={fixedCourse ?? course} />
+        </div>
+      )}
 
-      {hidden.length > 0 && (
+      {!selected && hidden.length > 0 && (
         <div className="mt-6 border-t border-[var(--line)] pt-3">
           <button type="button" aria-expanded={showHidden} onClick={() => setShowHidden(!showHidden)}
             className="flex items-center gap-2 text-sm font-medium text-[var(--muted)] hover:text-[var(--ink)]">

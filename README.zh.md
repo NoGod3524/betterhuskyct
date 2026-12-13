@@ -189,7 +189,7 @@ src/
 │  ├─ todo-section.tsx                           # 待办列表：未完成的按时间，已完成的另放
 │  ├─ task-card.tsx, task-actions.tsx            # 任务详情、备注、编辑、隐藏和课程链接
 │  ├─ course-picker.tsx                          # 任务编辑器里的课程选择
-│  ├─ task-overview.tsx                          # 未完成的计数：未来 7 天、逾期、无日期
+│  ├─ task-overview.tsx                          # 未来七天待办数量与日期筛选
 │  ├─ exam-list.tsx                              # 还没到的考试和剩余天数
 │  ├─ quick-add.tsx                              # 在总览里加一条待办
 │  ├─ undated-todo-list.tsx                      # 没有日期的待办，单独成组
@@ -218,7 +218,7 @@ src/
    ├─ event-overlay.ts, custom-events.ts, event-draft.ts # 隐藏任务、自建事项和单个字段的修改
    ├─ completion-storage.ts                      # 已完成任务 ID 的带版本存储
    ├─ courses.ts, course-catalogue.ts, course-colors.ts# 课程列表和覆盖；UConn 课程目录标题；各课程颜色
-   ├─ todo.ts, task-overview.ts, exams.ts, undated-todos.ts# 待办的分组；计数；将到的考试；无日期待办
+   ├─ todo.ts, task-overview.ts, exams.ts, undated-todos.ts# 待办的分组；每日截止任务；将到的考试；无日期待办
    ├─ task-status.ts                             # 成绩册说哪些 deadline 已经完成，以及原因
    ├─ terms.ts                                   # 课程 ID、学期边界与归档视图
    ├─ reminders.ts, quick-add.ts, search.ts, seen.ts# 截止提醒调度、添加表单、搜索和「新」标记
