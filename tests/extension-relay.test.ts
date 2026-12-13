@@ -53,6 +53,25 @@ test("messages from another origin or frame do not reach GM storage or backgroun
   assert.equal(relay.sent.length, count);
 });
 
+test("only the BetterHuskyCT app can send its deadline decisions to the worker", async () => {
+  const view = { rows: [{ uid: "lab", due: 100, blocked: true }], archived: [] };
+  const data = { protocol: PROTOCOL, target: "relay", kind: "reminder-state", view };
+  const relay = load();
+  relay.page({ protocol: PROTOCOL, target: "relay", kind: "ready" });
+  assert.ok(relay.posted.some((item) => item.kind === "request-reminders" && item.target === "app"));
+  relay.page(data, "https://lms.uconn.edu");
+  relay.page(data, undefined, false);
+  relay.page(data);
+  const other = load("https://lms.uconn.edu");
+  other.page(data);
+  await settle();
+  const received = relay.sent.filter((msg) => msg.kind === "reminder-state");
+  assert.equal(received.length, 1);
+  assert.equal(received[0].target, "worker");
+  assert.deepEqual(received[0].view, view);
+  assert.equal(other.sent.some((msg) => msg.kind === "reminder-state"), false);
+});
+
 test("only the exact offered lease and revision can be acknowledged", async () => {
   const relay = load();
   await settle();

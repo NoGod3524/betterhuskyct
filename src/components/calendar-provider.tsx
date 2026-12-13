@@ -170,8 +170,6 @@ type CalendarContextValue = {
   moveNotices: MoveLog;
   dismissMoveNotice: (taskId: string) => void;
 
-  remindersEnabled: boolean;
-  toggleReminders: () => Promise<void>;
 
   /** Course announcements, newest first. Empty until a helper sends some. */
   announcements: Announcement[];
@@ -289,11 +287,11 @@ export function CalendarProvider({
   // neutral until this browser has restored its clock and saved calendar.
   const demoTasks = useMemo(() => calendarReady ? createDemoTasks(now) : [], [calendarReady, now]);
   // Demo rows have no saved identity. Own events can be hidden even before a first sync.
-  const all = useMemo(() => {
-    const imported = isImported ? mergeTasks(subscriptions) : [];
-    const lists = partitionEvents([...imported, ...customEvents], eventOverlay);
-    return isImported ? lists : { ...lists, tasks: [...demoTasks, ...lists.tasks] };
-  }, [isImported, subscriptions, demoTasks, eventOverlay, customEvents]);
+  const originals = useMemo(() => [...(isImported ? mergeTasks(subscriptions) : []), ...customEvents],
+    [isImported, subscriptions, customEvents]);
+  const savedEvents = useMemo(() => partitionEvents(originals, eventOverlay), [originals, eventOverlay]);
+  const all = useMemo(() => isImported ? savedEvents : { ...savedEvents, tasks: [...demoTasks, ...savedEvents.tasks] },
+    [isImported, demoTasks, savedEvents]);
 
   // Only a course page may browse a specific term. Reminders, exports and Today stay on active data.
   const forTerm = useCallback((term: string | null) =>
@@ -332,7 +330,7 @@ export function CalendarProvider({
 
   // Work already handed in is not due soon.
   const dueSoon = useMemo(() => dueSoonTasks(tasks.filter((task) => !doneIds.has(task.id)), now), [tasks, doneIds, now]);
-  const reminders = useReminders(locale, dueSoon, { setError, setNotice });
+  useReminders(calendarReady, originals, savedEvents, doneIds, status.reopened, terms);
 
   // Declared after the hooks above, whose own restores therefore run first: by the time this
   // marks the calendar ready, everything this browser remembers is on screen.
@@ -674,8 +672,6 @@ export function CalendarProvider({
     exportCalendar,
     moveNotices: activeNotices(edits.moveLog, now),
     dismissMoveNotice: edits.dismissMoveNotice,
-    remindersEnabled: reminders.remindersEnabled,
-    toggleReminders: reminders.toggleReminders,
     announcements,
     clearAnnouncements: dropAnnouncements,
     applyBackgroundPayload,

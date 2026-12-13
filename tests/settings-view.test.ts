@@ -106,13 +106,27 @@ test("choosing a language also tells the extension, so its notifications match",
   } finally { await view.unmount(); }
 });
 
+test("one notification switch controls an optional deadline lead time saved by the extension", async () => {
+  const view = await render(status({ notifications: true, deadlineHours: 0 }));
+  try {
+    assert.ok(!view.switchFor(t("en", "settings.reminders")), "no separate website reminder switch");
+    await view.click(view.button("24 hours"));
+    assert.equal(view.sent.at(-1)?.settings?.deadlineHours, 24);
+    await view.click(view.button("2 hours"));
+    assert.equal(view.sent.at(-1)?.settings?.deadlineHours, 2);
+    await view.click(view.button("Off"));
+    assert.equal(view.sent.at(-1)?.settings?.deadlineHours, 0);
+  } finally { await view.unmount(); }
+});
+
 test("with no extension answering, Settings says so and offers the installation steps", async () => {
   const view = await render(null);
   try {
     await view.wait(NO_ANSWER_MS + 100);
     assert.ok(view.text().includes(t("en", "settings.noExtension")), "it waited for the full timeout to say so");
     assert.equal(view.switchFor(t("en", "settings.autoCheck")), null);
-    assert.ok(view.switchFor(t("en", "settings.reminders")), "the page's own reminders stay available");
+    assert.ok(!view.switchFor(t("en", "settings.reminders")), "no separate website reminder switch");
+    assert.match(view.text(), /\.ics/);
     await view.wait(5000 - NO_ANSWER_MS); // the request it gave up on, ending inside the test
   } finally { await view.unmount(); }
 });

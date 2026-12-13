@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { Monitor, Moon, RefreshCw, Sun } from "lucide-react";
 
 import { useCalendar } from "@/components/calendar-provider";
@@ -127,7 +128,7 @@ function useExtension() {
 
 /** Everything this browser remembers about how the app looks and behaves, in one place. */
 export function SettingsSection() {
-  const { locale, changeLocale, remindersEnabled, toggleReminders, hasSavedImport, clearSavedData } = useCalendar();
+  const { locale, changeLocale, hasSavedImport, clearSavedData } = useCalendar();
   const [theme, chooseTheme] = useTheme();
   const extension = useExtension();
   const themes: Theme[] = ["system", "light", "dark"];
@@ -181,6 +182,9 @@ export function SettingsSection() {
                 <a href={EXTENSION_INSTALL_URL} className="tap-link font-semibold text-[var(--link)] hover:underline">
                   {t(locale, "background.installHelp")}
                 </a>
+                <Link href="/tasks" className="mt-1 block text-[var(--link)] hover:underline">
+                  {t(locale, "settings.remindersFallback")}
+                </Link>
               </>
             }
           />
@@ -207,6 +211,19 @@ export function SettingsSection() {
             >
               <Switch on={settings.notifications} label={t(locale, "settings.notifications")} onChange={(next) => void extension.save({ notifications: next })} />
             </Row>
+            {settings.notifications && (
+              <Row title={t(locale, "settings.reminders")} body={t(locale, settings.deadlineHours === undefined ? "settings.remindersUpdate" : "settings.remindersBody")}>
+                {settings.deadlineHours !== undefined && (
+                  <Choice label={t(locale, "settings.reminders")} value={String(settings.deadlineHours)}
+                    options={[
+                      { value: "0", label: t(locale, "reminders.off") },
+                      { value: "24", label: t(locale, "reminders.day") },
+                      { value: "2", label: t(locale, "reminders.short") },
+                    ]}
+                    onChange={(value) => void extension.save({ deadlineHours: Number(value) })} />
+                )}
+              </Row>
+            )}
             {settings.notifications ? (
               <div className="px-4 py-4 sm:px-5">
                 <p className="text-sm font-semibold">{t(locale, "settings.notifyAbout")}</p>
@@ -233,9 +250,6 @@ export function SettingsSection() {
           </>
         )}
         {extension.problem === "failed" ? <p role="alert" className="px-4 py-3 text-xs text-[var(--danger)] sm:px-5">{t(locale, "background.failed")}</p> : null}
-        <Row title={t(locale, "settings.reminders")} body={t(locale, "settings.remindersBody")}>
-          <Switch on={remindersEnabled} label={t(locale, "settings.reminders")} onChange={() => void toggleReminders()} />
-        </Row>
         <Row title={t(locale, "settings.sync")} body={t(locale, "settings.syncBody")}>
           <button type="button" onClick={openSyncCenter} className="btn btn-quiet">
             <RefreshCw size={15} aria-hidden />

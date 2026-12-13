@@ -165,6 +165,7 @@ export function useTaskStatus({
 
   return {
     completedIds,
+    reopened,
     setCompletedIds,
     setReopened,
     setSyncedDone,

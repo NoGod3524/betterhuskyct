@@ -4,7 +4,7 @@ import {
   type Course,
   type CourseBook,
 } from "./courses.ts";
-import type { CalendarTask } from "./calendar-types.ts";
+import { eventUid, type CalendarTask } from "./calendar-types.ts";
 import {
   sortAnnouncements,
   type Announcement,
@@ -236,25 +236,7 @@ function resolveAnnouncementCourse(
   return matches.length === 1 ? matches[0].id : null;
 }
 
-/**
- * The source UID an event came from.
- *
- * Every producer builds a task id as `uid + ":" + start` — `parse-calendar` does
- * for a feed or a file, and the helper does for its to-do list — so the UID is
- * the id with that suffix taken off. Comparing by UID rather than by id is what
- * lets a rescheduled deadline be recognised: its start moved, so its id changed,
- * but it is still the same item. An id that does not end in its own start (an
- * old payload, a hand-built one) is its own UID.
- */
-export function eventUid(event: CalendarTask): string {
-  // Older Calendar records were keyed by title and response order, not source.
-  // Keep each dated record: treating a reused title as a move can transfer a tick.
-  if (event.id.startsWith("huskyct-due-")) return event.id;
-  const suffix = `:${event.start}`;
-  return event.id.endsWith(suffix) && event.id.length > suffix.length
-    ? event.id.slice(0, -suffix.length)
-    : event.id;
-}
+export { eventUid };
 
 /**
  * Which existing calendar should receive this feed's events.

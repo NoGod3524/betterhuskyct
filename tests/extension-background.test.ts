@@ -60,6 +60,157 @@ function fixture() {
     time: (value: number) => { at = value; }, permission: (value: boolean) => { permission = value; } };
 }
 
+const DEADLINE = "betterhuskyct-deadline";
+const hour = 3_600_000;
+const deadlineSettings = (deadlineHours: number) => message("settings", { settings: { notifications: true, deadlineHours } });
+
+test("deadline alarms are opt-in, follow reschedules and survive startup without a page or another fetch", async () => {
+  const f = fixture();
+  f.manager.install();
+  f.permission(true);
+  const first = snapshot();
+  first.grades.courses = [];
+  f.response(() => ({ ok: true, snapshot: first }));
+  await f.manager.run();
+  await f.manager.handle(message("settings", { settings: { notifications: true } }), popup);
+  assert.equal(f.alarms.has(DEADLINE), false);
+  await f.manager.handle(deadlineSettings(24), popup);
+  assert.deepEqual(f.alarms.get(DEADLINE), { when: +NOW + 24 * hour });
+  await f.manager.handle(deadlineSettings(2), sender());
+  assert.deepEqual(f.alarms.get(DEADLINE), { when: +NOW + 46 * hour });
+  f.alarms.clear();
+  f.time(+NOW + 47 * hour);
+  f.api.runtime.onStartup.fire();
+  f.api.alarms.onAlarm.fire({ name: DEADLINE });
+  await f.manager.handle(message("status"), popup);
+  assert.equal(f.reads(), 1);
+  assert.equal(f.notices.length, 1);
+  assert.equal(f.notices[0].id, DEADLINE);
+  f.api.notifications.onClicked.fire(DEADLINE);
+  assert.equal(f.opened.at(-1)?.url, "https://betterhuskyct.vercel.app/tasks");
+  const next = snapshot("two");
+  next.grades.courses = [];
+  next.tasks.feeds[0].events = [task("_1_1", new Date(+NOW + 52 * hour).toISOString())];
+  f.response(() => ({ ok: true, snapshot: next }));
+  await f.manager.run();
+  assert.deepEqual(f.alarms.get(DEADLINE), { when: +NOW + 50 * hour });
+  f.time(+NOW + 50 * hour);
+  const restarted = createBackgroundSync(f.api, { now: () => new Date(+NOW + 50 * hour) });
+  restarted.install();
+  await restarted.handle(message("status"), popup);
+  assert.equal(f.notices.filter((entry) => entry.id === DEADLINE).length, 2);
+  assert.equal(f.alarms.has(DEADLINE), false);
+});
+
+test("deadline choices and the master switch cancel local alarms, and expired work stays silent", async () => {
+  const f = fixture();
+  f.manager.install();
+  assert.equal((await f.manager.handle(deadlineSettings(24), popup)).ok, false);
+  f.permission(true);
+  const first = snapshot();
+  first.grades.courses = [];
+  f.response(() => ({ ok: true, snapshot: first }));
+  await f.manager.run();
+  await f.manager.handle(deadlineSettings(2), popup);
+  assert.ok(f.alarms.has(DEADLINE));
+  await f.manager.handle(deadlineSettings(0), popup);
+  assert.ok(!f.alarms.has(DEADLINE));
+  assert.equal((await f.manager.handle(deadlineSettings(6), popup)).ok, false);
+  await f.manager.handle(deadlineSettings(24), popup);
+  await f.manager.handle(message("settings", { settings: { notifications: false } }), popup);
+  assert.ok(!f.alarms.has(DEADLINE));
+  f.time(+NOW + 47 * hour);
+  f.api.alarms.onAlarm.fire({ name: DEADLINE });
+  await f.manager.handle(message("status"), popup);
+  f.time(+NOW + 49 * hour);
+  await f.manager.handle(deadlineSettings(24), popup);
+  assert.equal(f.notices.length, 0);
+});
+
+test("a local completion, hidden task or archive cancels a cached deadline, and only the app can supply it", async () => {
+  const f = fixture();
+  f.permission(true);
+  const first = snapshot();
+  first.grades.courses = [];
+  first.tasks.feeds[0].events[0].sourceCourseId = "_10_1";
+  Object.assign(first.tasks, { courseTerms: { _10_1: "1268" } });
+  f.response(() => ({ ok: true, snapshot: first }));
+  await f.manager.run();
+  await f.manager.handle(deadlineSettings(24), popup);
+  const hidden = message("reminder-state", { view: { rows: [{ uid: "huskyct-todo-_1_1", due: +NOW + 48 * hour, blocked: true }], archived: [] } });
+  assert.equal((await f.manager.handle(hidden, sender(2, "https://lms.uconn.edu"))).ok, false);
+  assert.ok(f.alarms.has(DEADLINE));
+  assert.equal((await f.manager.handle(hidden, sender())).ok, true);
+  assert.ok(!f.alarms.has(DEADLINE));
+  await f.manager.handle(message("reminder-state", { view: { rows: [], archived: ["_10_1"] } }), sender());
+  assert.ok(!f.alarms.has(DEADLINE));
+  await f.manager.handle(message("reminder-state", { view: { rows: [], archived: [], archivedTerms: ["1268"] } }), sender());
+  assert.ok(!f.alarms.has(DEADLINE), "a new course in an archived term stays hidden even before app delivery");
+  await f.manager.handle(message("reminder-state", { view: { rows: [], archived: [] } }), sender());
+  assert.ok(f.alarms.has(DEADLINE));
+});
+
+test("gradebook completions and submitted tasks stay silent while a reopened task can remind again", async () => {
+  const f = fixture();
+  f.permission(true);
+  const reading = snapshot();
+  const second = task("_2_1");
+  second.title = "Lab";
+  reading.tasks.feeds[0].events.push(second);
+  reading.tasks.doneByHuskyct = { [second.id]: "submitted" };
+  f.response(() => ({ ok: true, snapshot: reading }));
+  await f.manager.run();
+  await f.manager.handle(deadlineSettings(24), popup);
+  assert.equal(f.alarms.has(DEADLINE), false);
+  const view = { rows: [{ uid: "huskyct-todo-_1_1", due: +NOW + 48 * hour, reopened: true }], archived: [] };
+  await f.manager.handle(message("reminder-state", { view }), sender());
+  assert.equal(f.alarms.get(DEADLINE).when, +NOW + 24 * hour);
+});
+
+test("a failed reminder retries without a network read and persists receipts across new worker instances", async () => {
+  const f = fixture();
+  f.permission(true);
+  const deliver = f.api.notifications.create;
+  f.api.notifications.create = async () => { throw new Error("system unavailable"); };
+  await f.manager.handle(message("settings", { settings: { enabled: false, locale: "zh-CN" } }), popup);
+  await f.manager.handle(deadlineSettings(2), popup);
+  const view = { rows: [{ uid: "a", due: +NOW + hour }, { uid: "b", due: +NOW + 2 * hour }], archived: [] };
+  await f.manager.handle(message("reminder-state", { view }), sender());
+  assert.deepEqual(f.state().receipts, []);
+  assert.equal(f.alarms.get(DEADLINE).when, +NOW + 60_000);
+  f.api.notifications.create = deliver;
+  const restart = async () => {
+    const manager = createBackgroundSync(f.api, { now: () => new Date(+NOW + 60_000) });
+    manager.install();
+    await manager.handle(message("status"), popup);
+  };
+  await restart();
+  await restart();
+  assert.equal(f.notices.length, 1);
+  assert.match(f.notices[0].options.message, /2 项任务/);
+  assert.equal(f.state().receipts.length, 2);
+  assert.equal(f.reads(), 0);
+});
+
+test("a revoked permission prevents a scheduled notification while login expiry only pauses network requests", async () => {
+  const f = fixture();
+  f.manager.install();
+  f.permission(true);
+  await f.manager.handle(deadlineSettings(24), popup);
+  const view = { rows: [{ uid: "a", due: +NOW + 48 * hour }], archived: [] };
+  await f.manager.handle(message("reminder-state", { view }), sender());
+  f.response(() => ({ ok: false, reason: "signedout" }));
+  await f.manager.run();
+  assert.equal(f.alarms.has(BACKGROUND_ALARM), false);
+  assert.ok(f.alarms.has(DEADLINE));
+  f.time(+NOW + 25 * hour);
+  f.permission(false);
+  f.api.alarms.onAlarm.fire({ name: DEADLINE });
+  await f.manager.handle(message("status"), popup);
+  assert.equal(f.notices.filter((n) => n.id === DEADLINE).length, 0);
+  assert.equal(f.alarms.has(DEADLINE), false);
+});
+
 test("background starts on and notifications off; manual reads establish a silent baseline", async () => {
   const f = fixture();
   const state = await f.manager.handle(message("status"), popup);

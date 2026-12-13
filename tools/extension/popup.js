@@ -1,3 +1,5 @@
+import { reminderText } from "./reminder-text.js";
+
 const PROTOCOL = "betterhuskyct/background@1";
 const KINDS = ["grade", "announcement-new", "announcement-edited", "deadline-moved", "deadline-added", "file-new", "done-by-huskyct"];
 const WORDS = {
@@ -19,7 +21,7 @@ const WORDS = {
 };
 const $ = (id) => document.getElementById(id);
 let locale = navigator.language.startsWith("zh") ? "zh-CN" : "en", running = false;
-const word = (key) => WORDS[locale][key] || WORDS[locale].error;
+const word = (key) => reminderText[locale][key] || WORDS[locale][key] || WORDS[locale].error;
 const send = (kind, extra = {}) => chrome.runtime.sendMessage({ protocol: PROTOCOL, target: "worker", kind, ...extra });
 for (const kind of KINDS) {
   const label = document.createElement("label"), input = document.createElement("input"), text = document.createElement("span");
@@ -33,6 +35,8 @@ function render(state) {
   document.documentElement.lang = locale;
   for (const node of document.querySelectorAll("[data-text]")) node.textContent = word(node.dataset.text);
   $("locale").value = locale; $("enabled").checked = state.settings.enabled; $("notifications").checked = state.settings.notifications;
+  $("deadlineHours").value = String(state.settings.deadlineHours ?? 0);
+  $("deadlineHours").disabled = !state.settings.notifications;
   for (const node of document.querySelectorAll("[data-kind]")) { node.checked = state.settings.kinds[node.dataset.kind]; node.disabled = !state.settings.notifications; }
   $("login").hidden = !state.needsLogin;
   $("run").disabled = running || state.running; $("run").textContent = word(running || state.running ? "running" : "run");
@@ -48,6 +52,7 @@ async function save(settings) {
   } catch { $("error").textContent = word("error"); }
 }
 $("enabled").addEventListener("change", () => void save({ enabled: $("enabled").checked }));
+$("deadlineHours").addEventListener("change", () => void save({ deadlineHours: Number($("deadlineHours").value) }));
 $("locale").addEventListener("change", () => void save({ locale: $("locale").value }));
 $("notifications").addEventListener("change", async () => {
   try {

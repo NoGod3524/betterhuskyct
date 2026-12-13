@@ -38,6 +38,13 @@ export function isDeadline(task: CalendarTask): boolean {
   return task.kind !== "class";
 }
 
+/** Retain a stable source identity across deadline moves. Older calendar IDs can repeat by title. */
+export function eventUid(event: CalendarTask): string {
+  if (event.id.startsWith("huskyct-due-")) return event.id;
+  const suffix = ":" + event.start;
+  return event.id.endsWith(suffix) && event.id.length > suffix.length ? event.id.slice(0, -suffix.length) : event.id;
+}
+
 export type TaskGroup = {
   key: "today" | "tomorrow" | "week";
   title: string;

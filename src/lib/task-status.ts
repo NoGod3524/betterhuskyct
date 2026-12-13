@@ -16,7 +16,12 @@
  */
 import type { CalendarTask } from "./calendar-types.ts";
 import { isDeadline } from "./calendar-types.ts";
-import { isCounted, type GradeItem, type GradesSnapshot } from "./grades.ts";
+import type { GradeItem, GradesSnapshot } from "./grades.ts";
+
+/** A row with a score out of some points. A 0/0 practice item does not count. */
+export function isCounted(item: GradeItem): item is GradeItem & { earned: number; possible: number } {
+  return item.earned !== null && item.possible !== null && item.possible > 0;
+}
 
 /** Why HuskyCT says a deadline is done: handed in, or already graded. */
 export type DoneReason = "submitted" | "graded";

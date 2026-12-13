@@ -1,4 +1,5 @@
 import { isRecord } from "./is-record.ts";
+import { validHours, type ReminderHours } from "./reminders.ts";
 import { isCalendarTask } from "./calendar-task.ts";
 import { isAnnouncement } from "./announcements.ts";
 import { parseSyncPayloadValue, type SyncPayload } from "./sync.ts";
@@ -15,7 +16,7 @@ export type BackgroundSnapshot = { version: 1; revision: string; at: string; tas
 export type BackgroundOffer = { leaseId: string; snapshot: BackgroundSnapshot; changes: ChangesStore };
 export type BackgroundStatus = {
   ok: true;
-  settings: { enabled: boolean; notifications: boolean; locale: "en" | "zh-CN" | null; kinds: Record<string, boolean> };
+  settings: { enabled: boolean; notifications: boolean; deadlineHours?: ReminderHours; locale: "en" | "zh-CN" | null; kinds: Record<string, boolean> };
   lastAttempt: string | null; lastSuccess: string | null; needsLogin: boolean;
   lastError: string | null; running: boolean; pending: number; cachedAt: string | null;
 };
@@ -78,6 +79,7 @@ export function historyForSource(history: ChangesStore, source: "tasks" | "grade
 export function parseBackgroundStatus(value: unknown): BackgroundStatus | null {
   if (!isRecord(value) || value.ok !== true || !isRecord(value.settings)) return null;
   const settings = value.settings;
+  if (settings.deadlineHours !== undefined && !validHours(settings.deadlineHours)) return null;
   if (typeof settings.enabled !== "boolean" || typeof settings.notifications !== "boolean" || !["en", "zh-CN", null].includes(settings.locale as string | null) || !isRecord(settings.kinds) || !Object.values(settings.kinds).every(item => typeof item === "boolean")) return null;
   if (![value.lastAttempt, value.lastSuccess, value.cachedAt].every(item => item === null || iso(item))) return null;
   if (typeof value.needsLogin !== "boolean" || typeof value.running !== "boolean" || !Number.isSafeInteger(value.pending) || (value.pending as number) < 0 || (value.lastError !== null && typeof value.lastError !== "string")) return null;
