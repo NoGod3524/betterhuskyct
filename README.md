@@ -189,7 +189,7 @@ src/
 │  ├─ demo-note.tsx                              # The "Demo preview" line on a Courses page before the first sync
 │  ├─ connect-section.tsx                        # Connected calendars, course list, how to connect
 │  ├─ todo-section.tsx                           # The to-do list: open work by when, done work apart
-│  ├─ task-card.tsx                              # One task: badges, time, room, course picker
+│  ├─ task-card.tsx, task-actions.tsx            # Task details, notes, editing, hiding and the course link
 │  ├─ course-picker.tsx                          # Per-task course override
 │  ├─ task-overview.tsx                          # Counts of what is open: next 7 days, overdue, undated
 │  ├─ exam-list.tsx                              # The exams still ahead, with the days left
@@ -217,7 +217,7 @@ src/
    ├─ date-utils.ts, format-date.ts              # Local-date helpers; every day written yyyy/mm/dd
    ├─ clock.ts, use-in-browser.ts                # Keeps "now" moving; waits for the browser before showing times
    ├─ subscriptions.ts                           # The list of calendars: cached events, names, course filing
-   ├─ event-overlay.ts, custom-events.ts         # Corrections to synced events; events the student adds
+   ├─ event-overlay.ts, custom-events.ts, event-draft.ts # Hidden tasks, personal events and edits to individual fields
    ├─ completion-storage.ts                      # Versioned localStorage for completed task IDs
    ├─ courses.ts, course-catalogue.ts, course-colors.ts# Course list and overrides; UConn catalogue titles; each course's colour
    ├─ todo.ts, task-overview.ts, exams.ts, undated-todos.ts# The to-do list's sections; counts; exams ahead; to-dos with no date

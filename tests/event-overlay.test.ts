@@ -2,14 +2,18 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { CalendarTask } from "../src/lib/calendar-types.ts";
+import { changesToEvent, draftFrom, validDraftTime } from "../src/lib/event-draft.ts";
 import {
   applyOverlay,
   deleteEvent,
   EMPTY_OVERLAY,
   noteFor,
   parseEventOverlay,
+  partitionEvents,
+  resetImportedEvents,
   restoreEvent,
   setEventEdit,
+  unhideEvent,
   type EventOverlay,
 } from "../src/lib/event-overlay.ts";
 
@@ -85,6 +89,47 @@ test("restoring a task clears both its edit and its deletion", () => {
   const [out] = applyOverlay([task("a")], overlay);
   assert.equal(out.title, "a");
   assert.equal(noteFor(overlay, "a"), null);
+});
+
+test("unhiding one deadline retains changes, other hidden tasks and the original feed", () => {
+  const source = [task("a"), task("b"), task("class", { kind: "class" }), task("custom-study")];
+  const edit = { title: "Moved", start: "2026-10-05T12:30:00.000Z", note: "Bring a calculator" };
+  const overlay = { edits: { a: edit }, deletedIds: ["a", "class", "custom-study", "missing"] };
+  const lists = partitionEvents(source, overlay);
+  assert.deepEqual(lists.tasks.map((entry) => entry.id), ["b"]);
+  assert.deepEqual(lists.hiddenTasks.map((entry) => entry.title), ["Moved", "custom-study"]);
+  const shown = unhideEvent(overlay, "a");
+  assert.equal(applyOverlay(source, shown)[0].start, edit.start);
+  assert.equal(noteFor(shown, "a"), edit.note);
+  assert.deepEqual(shown.deletedIds, ["class", "custom-study", "missing"]);
+  assert.equal(source[0].title, "a");
+  assert.deepEqual(resetImportedEvents(overlay), { edits: {}, deletedIds: ["custom-study"] });
+});
+
+test("a draft edits only the fields touched and keeps a changed all-day date local", () => {
+  const draft = draftFrom(task("a", { start: "2026-09-18T23:59:59.000Z" }), "Read this");
+  assert.deepEqual(changesToEvent(draft, { ...draft, note: "" }), { note: "" });
+  assert.deepEqual(changesToEvent(draft, { ...draft, title: "Edited" }), { title: "Edited" });
+  const edit = changesToEvent(draft, { ...draft, date: "2026-10-16", allDay: true });
+  assert.equal(edit.start, new Date(2026, 9, 16).toISOString());
+  assert.equal(edit.dateKey, "2026-10-16");
+});
+
+test("the card rejects an empty date or a clock time skipped by the spring transition", () => {
+  const draft = draftFrom(task("a"), null);
+  assert.equal(validDraftTime({ ...draft, date: "" }), false);
+  assert.equal(validDraftTime({ ...draft, startTime: "" }), false);
+  const before = process.env.TZ;
+  try {
+    for (const [zone, date] of [["Pacific/Auckland", "2026-09-27"], ["America/New_York", "2026-03-08"]]) {
+      process.env.TZ = zone;
+      assert.equal(validDraftTime({ ...draft, date, startTime: "02:30" }), false);
+      assert.equal(validDraftTime({ ...draft, date, startTime: "03:30" }), true);
+    }
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  }
 });
 
 test("a note rides along with an edit and is read back by id", () => {

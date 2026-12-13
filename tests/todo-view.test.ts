@@ -4,6 +4,7 @@ import { after, beforeEach, test } from "node:test";
 import type { GradesSnapshot } from "../src/lib/grades.ts";
 import { openGradesStore } from "../src/lib/grades-store.ts";
 import { EMPTY_COURSE_BOOK } from "../src/lib/courses.ts";
+import { restoreEventOverlay } from "../src/lib/event-overlay.ts";
 import { t } from "../src/lib/i18n.ts";
 import { buildSyncPayload } from "../src/lib/sync.ts";
 import { REOPENED_STORAGE_KEY } from "../src/lib/task-status.ts";
@@ -130,6 +131,77 @@ async function settle(ms = 30) {
 
 /** The part of the page before "Done (n)", which is where the open work is. */
 const openPart = (text: string) => text.split(t("en", "todo.done", { count: 2 }))[0];
+
+test("cards show saved notes and hide overdue work without counting it as done, even after another sync", async () => {
+  const view = await mountTodo({ grades: GRADES });
+  const id = view.calendar.tasks.find((task) => task.title === "Reading response")!.id;
+  try {
+    await act(async () => view.calendar.editEvent(id, { title: "Cancelled reading", note: "See the announcement" }));
+    const card = view.checkbox("Cancelled reading").closest("article")!;
+    assert.ok(card.textContent?.includes("See the announcement"), "the card omitted the note");
+    await view.click(card.querySelector("button[aria-expanded]"));
+    await view.click(view.button("Hide task"));
+    assert.equal(view.calendar.tasks.some((task) => task.id === id), false);
+    assert.equal(view.calendar.doneIds.has(id), false);
+    assert.ok(view.text().includes(t("en", "todo.completedOf", { completed: 2, total: 4 })));
+    assert.equal(view.checkbox("Cancelled reading"), undefined);
+  } finally { await view.unmount(); }
+
+  const next = await mountTodo();
+  try {
+    assert.equal(next.checkbox("Cancelled reading"), undefined);
+    await next.click(next.button("Hidden tasks"));
+    assert.ok(next.text().includes("Cancelled reading"));
+    await next.click(next.button("Show again"));
+    const restored = next.checkbox("Cancelled reading");
+    assert.equal(restored.checked, false);
+    assert.ok(restored.closest("article")?.textContent?.includes("See the announcement"));
+    assert.ok(next.text().includes(t("en", "todo.completedOf", { completed: 2, total: 5 })));
+    assert.deepEqual(restoreEventOverlay(window.localStorage).deletedIds, []);
+  } finally { await next.unmount(); }
+});
+
+test("saving just a note on a card never pins a synced title or rounds a deadline", async () => {
+  const view = await mountTodo();
+  try {
+    const card = view.checkbox("Essay draft").closest("article")!;
+    const actions = card.querySelector("button[aria-expanded]");
+    assert.ok(actions, "no task actions");
+    await view.click(actions);
+    await view.click(view.button("Add note"));
+    const field = window.document.querySelector('[role="dialog"] textarea')!;
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!;
+    setter.call(field, "Print both pages");
+    await act(async () => { field.dispatchEvent(new window.Event("input", { bubbles: true })); });
+    const save = [...window.document.querySelectorAll('[role="dialog"] button')].find((button) => button.textContent === t("en", "calendar.save"));
+    await view.click(save);
+    const id = view.calendar.tasks.find((task) => task.title === "Essay draft")!.id;
+    assert.deepEqual(restoreEventOverlay(window.localStorage).edits[id], { note: "Print both pages" });
+    assert.ok(card.textContent?.includes("Print both pages"));
+  } finally { await view.unmount(); }
+});
+
+test("a dated AI suggestion can be hidden and restored with its evidence and tick intact", async () => {
+  const view = await mountTodo();
+  try {
+    const id = "custom-syllabus-1";
+    const note = 'AI · Syllabus: "Submit the lab by Friday."';
+    await act(async () => { view.calendar.addCustomEvent({
+      id, title: "Lab hand-in", course: "SOCI 1501", start: inDays(2), end: null, allDay: false, location: null, note,
+    }); });
+    assert.ok(view.checkbox("Lab hand-in").closest("article")?.textContent?.includes(note));
+    await view.click(view.checkbox("Lab hand-in"));
+    await view.click(view.button(t("en", "todo.done", { count: 1 })));
+    await view.click(view.checkbox("Lab hand-in").closest("article")!.querySelector("button[aria-expanded]"));
+    await view.click(view.button("Hide task"));
+    assert.equal(view.checkbox("Lab hand-in"), undefined);
+    assert.ok(view.text().includes(t("en", "todo.completedOf", { completed: 0, total: 5 })));
+    await view.click(view.button("Hidden tasks"));
+    await view.click(view.button("Show again"));
+    assert.equal(view.checkbox("Lab hand-in").checked, true);
+    assert.equal(view.calendar.eventNoteFor(id), note);
+  } finally { await view.unmount(); }
+});
 
 test("the card opens its own section and withdraws ambiguous links when grades arrive", async () => {
   const view = await mountTodo({ extra: [

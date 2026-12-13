@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import {
   buildCustomEvent,
+  CUSTOM_EVENTS_STORAGE_KEY,
   MAX_CUSTOM_EVENTS,
   editCustomEvent as applyCustomEventEdit,
   isCustomEventId,
@@ -18,10 +19,12 @@ import {
   EMPTY_OVERLAY,
   EVENT_OVERLAY_STORAGE_KEY,
   noteFor as overlayNoteFor,
+  resetImportedEvents,
   restoreEvent as restoreOverlayEvent,
   restoreEventOverlay,
   saveEventOverlay,
   setEventEdit,
+  unhideEvent as showOverlayEvent,
   type EventEdit,
   type EventOverlay,
 } from "@/lib/event-overlay";
@@ -57,17 +60,19 @@ export function useEventEdits(
   }, []);
 
   useEffect(() => {
-    function readOverlay(event: StorageEvent) {
+    function readEdits(event: StorageEvent) {
       if (event.storageArea && event.storageArea !== window.localStorage) return;
-      if (event.key !== null && event.key !== EVENT_OVERLAY_STORAGE_KEY) return;
-      setEventOverlay(restoreEventOverlay(window.localStorage));
+      if (event.key === null || event.key === EVENT_OVERLAY_STORAGE_KEY) setEventOverlay(restoreEventOverlay(window.localStorage));
+      if (event.key === null || event.key === CUSTOM_EVENTS_STORAGE_KEY) setCustomEvents(restoreCustomEvents(window.localStorage));
     }
-    window.addEventListener("storage", readOverlay);
-    return () => window.removeEventListener("storage", readOverlay);
+    window.addEventListener("storage", readEdits);
+    return () => window.removeEventListener("storage", readEdits);
   }, []);
 
   function commitOverlay(next: EventOverlay) {
-    if (!save(() => saveEventOverlay(window.localStorage, next))) throw new Error(t(locale, "errors.saveFailed"));
+    if (!save(() => writeStorageBatch(window.localStorage, (staged) => saveEventOverlay(staged, next)))) {
+      throw new Error(t(locale, "errors.saveFailed"));
+    }
     setEventOverlay(next);
   }
 
@@ -94,9 +99,17 @@ export function useEventEdits(
     else commitOverlay(setEventEdit(restoreEventOverlay(window.localStorage), taskId, edit));
   }
 
+  function hideEvent(taskId: string) {
+    commitOverlay(deleteOverlayEvent(restoreEventOverlay(window.localStorage), taskId));
+  }
+
+  function unhideEvent(taskId: string) {
+    commitOverlay(showOverlayEvent(restoreEventOverlay(window.localStorage), taskId));
+  }
+
   function deleteEvent(taskId: string) {
     if (isCustomEventId(taskId)) commitCustomEvents(dropCustomEvent(restoreCustomEvents(window.localStorage), taskId));
-    else commitOverlay(deleteOverlayEvent(restoreEventOverlay(window.localStorage), taskId));
+    else hideEvent(taskId);
   }
 
   /** Back to exactly what HuskyCT sent. Meaningless for an own event: there is no original. */
@@ -132,13 +145,15 @@ export function useEventEdits(
     moveLog,
     setMoveLog,
     editEvent,
+    hideEvent,
+    unhideEvent,
     deleteEvent,
     restoreEvent,
-    restoreAllEvents: () => commitOverlay(EMPTY_OVERLAY),
+    restoreAllEvents: () => commitOverlay(resetImportedEvents(restoreEventOverlay(window.localStorage))),
     eventNoteFor: (taskId: string): string | null =>
       isCustomEventId(taskId) ? (customEvents.find((event) => event.id === taskId)?.note ?? null) : overlayNoteFor(eventOverlay, taskId),
     isEventEdited: (taskId: string) => Boolean(eventOverlay.edits[taskId]) || eventOverlay.deletedIds.includes(taskId),
-    hasEventEdits: Object.keys(eventOverlay.edits).length > 0 || eventOverlay.deletedIds.length > 0,
+    hasEventEdits: Object.keys(eventOverlay.edits).length > 0 || eventOverlay.deletedIds.some((id) => !isCustomEventId(id)),
     addCustomEvent,
     addCustomEvents,
     dismissMoveNotice,

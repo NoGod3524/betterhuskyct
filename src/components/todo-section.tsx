@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { CalendarPlus, Check, ChevronRight, Download } from "lucide-react";
+import { CalendarPlus, Check, ChevronRight, Download, Eye } from "lucide-react";
 
 import { AiPlanPanel } from "@/components/ai-plan-panel";
 import { openSyncCenter } from "@/components/sync-center";
@@ -54,7 +54,10 @@ export function TodoSection() {
  * still there for the rest, and for reopening one the gradebook got wrong.
  */
 export function TodoList({ course: fixedCourse = null, outlineFor }: { course?: string | null; outlineFor: CourseOutlineLookup }) {
-  const { now, locale, tasks, doneIds, doneLabelFor, toggleTaskCompletion, courseLabelFor, courseColorFor, hasGrades, announcements, exportTasks, exportCalendar } = useCalendar();
+  const {
+    now, locale, tasks, hiddenTasks, unhideEvent, doneIds, doneLabelFor, toggleTaskCompletion,
+    courseLabelFor, courseColorFor, hasGrades, announcements, exportTasks, exportCalendar,
+  } = useCalendar();
   const plan = useAiPlan();
   const versions = useVersionStore();
   const decisions = useDecisions();
@@ -68,6 +71,8 @@ export function TodoList({ course: fixedCourse = null, outlineFor }: { course?: 
   );
   const [pickedCourse, setCourse] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
+  const [showHidden, setShowHidden] = useState(false);
+  const [restoreFailed, setRestoreFailed] = useState<string | null>(null);
 
   const codes = useMemo(() => {
     const found = new Set<string>();
@@ -80,13 +85,12 @@ export function TodoList({ course: fixedCourse = null, outlineFor }: { course?: 
   // A course that has gone from the data is no longer a filter.
   const course = fixedCourse ? null : pickedCourse && codes.includes(pickedCourse) ? pickedCourse : null;
 
-  const shown = useMemo(
-    () =>
-      fixedCourse
-        ? tasks.filter((task) => courseKey(courseLabelFor(task)?.code) === fixedCourse)
-        : course ? tasks.filter((task) => courseLabelFor(task)?.code === course) : tasks,
-    [tasks, course, fixedCourse, courseLabelFor],
-  );
+  const { shown, hidden } = useMemo(() => {
+    const scoped = (list: CalendarTask[]) => fixedCourse
+      ? list.filter((task) => courseKey(courseLabelFor(task)?.code) === fixedCourse)
+      : course ? list.filter((task) => courseLabelFor(task)?.code === course) : list;
+    return { shown: scoped(tasks), hidden: scoped(hiddenTasks) };
+  }, [tasks, hiddenTasks, course, fixedCourse, courseLabelFor]);
   const todo = useMemo(() => buildTodo(shown, doneIds, now), [shown, doneIds, now]);
   const empty = todo.openCount === 0 && todo.done.length === 0;
 
@@ -212,7 +216,7 @@ export function TodoList({ course: fixedCourse = null, outlineFor }: { course?: 
       {empty ? (
         <div className="mt-4 rounded-xl border border-dashed border-[var(--line-strong)] p-6">
           <p className="text-sm font-semibold text-[var(--ink)]">{t(locale, course ? "todo.nothingInCourse" : "todo.emptyTitle")}</p>
-          {course ? null : <p className="mt-1 text-sm text-[var(--muted)]">{t(locale, "todo.emptyBody")}</p>}
+          {course || hidden.length ? null : <p className="mt-1 text-sm text-[var(--muted)]">{t(locale, "todo.emptyBody")}</p>}
         </div>
       ) : (
         <div className="mt-4 space-y-6">
@@ -264,6 +268,41 @@ export function TodoList({ course: fixedCourse = null, outlineFor }: { course?: 
       <div className="mt-6 empty:hidden">
         <UndatedTodoList locale={locale} course={fixedCourse ? null : course} />
       </div>
+
+      {hidden.length > 0 && (
+        <div className="mt-6 border-t border-[var(--line)] pt-3">
+          <button type="button" aria-expanded={showHidden} onClick={() => setShowHidden(!showHidden)}
+            className="flex items-center gap-2 text-sm font-medium text-[var(--muted)] hover:text-[var(--ink)]">
+            <ChevronRight size={16} aria-hidden className={showHidden ? "rotate-90" : ""} />
+            {t(locale, "todo.hidden", { count: hidden.length })}
+          </button>
+          {showHidden && (
+            <ul className="mt-2 divide-y divide-[var(--line)]">
+              {hidden.map((task) => (
+                <li key={task.id} className="flex items-center justify-between gap-3 py-2">
+                  <div className="min-w-0 break-words">
+                    <p className="text-sm font-medium">{task.title}</p>
+                    <p className="text-xs text-[var(--muted)]">{[courseLabelFor(task)?.code, dueLabel(task, locale)].filter(Boolean).join(" · ")}</p>
+                    {restoreFailed === task.id && <p role="alert" className="text-xs text-[var(--danger)]">{t(locale, "errors.saveFailed")}</p>}
+                  </div>
+                  <button type="button" className="btn btn-quiet shrink-0 text-xs"
+                    aria-label={t(locale, "task.showTitle", { title: task.title })}
+                    onClick={() => {
+                      try {
+                        unhideEvent(task.id);
+                        if (hidden.length === 1) setShowHidden(false);
+                        setRestoreFailed(null);
+                      }
+                      catch { setRestoreFailed(task.id); }
+                    }}>
+                    <Eye size={14} aria-hidden />{t(locale, "task.show")}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </section>
   );
 }

@@ -59,7 +59,7 @@ import {
   type MoveLog,
 } from "@/lib/moved-deadlines";
 import {
-  applyOverlay,
+  partitionEvents,
   restoreEventOverlay,
   saveEventOverlay,
   type EventEdit,
@@ -111,6 +111,9 @@ type CalendarContextValue = {
   changeLocale: (nextLocale: Locale) => void;
 
   tasks: CalendarTask[];
+  hiddenTasks: CalendarTask[];
+  hideEvent: (taskId: string) => void;
+  unhideEvent: (taskId: string) => void;
   /** The student's own ticks. Synced between devices; not the whole story of what is done. */
   completedIds: Set<string>;
   /** Every task that is done: ticked, or handed in or graded according to HuskyCT's gradebook. */
@@ -274,14 +277,12 @@ export function CalendarProvider({
   // The server does not know the reader's day or zone. Keep the first frame
   // neutral until this browser has restored its clock and saved calendar.
   const demoTasks = useMemo(() => calendarReady ? createDemoTasks(now) : [], [calendarReady, now]);
-  // Corrections and deletions apply only to what was actually imported — the
-  // demo is not something anyone is correcting. Events the student added
-  // themselves are not a correction of anything, so they are always shown,
-  // demo or not: adding one is how an import-less visitor tries the calendar.
-  const tasks = useMemo(
-    () => [...(isImported ? applyOverlay(mergeTasks(subscriptions), eventOverlay) : demoTasks), ...customEvents],
-    [isImported, subscriptions, demoTasks, eventOverlay, customEvents],
-  );
+  // Demo rows have no saved identity. Own events can be hidden even before a first sync.
+  const { tasks, hiddenTasks } = useMemo(() => {
+    const imported = isImported ? mergeTasks(subscriptions) : [];
+    const lists = partitionEvents([...imported, ...customEvents], eventOverlay);
+    return isImported ? lists : { ...lists, tasks: [...demoTasks, ...lists.tasks] };
+  }, [isImported, subscriptions, demoTasks, eventOverlay, customEvents]);
 
   const taskOwners = useMemo(() => taskOwnerIndex(subscriptions), [subscriptions]);
   const catalogueReady = useCourseCatalogue(tasks);
@@ -607,6 +608,9 @@ export function CalendarProvider({
     locale,
     changeLocale,
     tasks,
+    hiddenTasks,
+    hideEvent: edits.hideEvent,
+    unhideEvent: edits.unhideEvent,
     completedIds: status.completedIds,
     doneIds,
     doneLabelFor: status.doneLabelFor,

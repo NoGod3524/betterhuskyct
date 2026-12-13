@@ -61,6 +61,12 @@ test("editing changes only the named fields, including moving to all-day", () =>
   assert.equal(edited.dateKey, "2026-09-23");
 });
 
+test("adding a note after travelling preserves an all-day event's original written day", () => {
+  const event = { ...buildCustomEvent(input({ start: new Date(2026, 8, 22).toISOString(), allDay: true })), dateKey: "2026-09-23" };
+  const [edited] = editCustomEvent([event], event.id, { note: "Bring notes" });
+  assert.equal(edited.dateKey, "2026-09-23");
+});
+
 test("editing an id that is not in the list changes nothing", () => {
   const event = buildCustomEvent(input());
   const out = editCustomEvent([event], "custom-missing", { title: "Renamed" });

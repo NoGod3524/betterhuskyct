@@ -126,7 +126,7 @@ export function useCourseSources() {
  * shows up in the deadlines, announcements, files, grades or changes, so nothing has to be set up.
  */
 export function useCourseList() {
-  const { tasks, doneIds, now, courseLabelFor, courseColorFor, announcements, courses: courseBook } = useCalendar();
+  const { tasks, hiddenTasks, doneIds, now, courseLabelFor, courseColorFor, announcements, courses: courseBook } = useCalendar();
   const changes = useChanges();
   const { ready, materials, grades, outlineFor } = useCourseSources();
 
@@ -154,6 +154,8 @@ export function useCourseList() {
       const nextDue = course.next ? dueTimestamp(course.next) : null;
       if (nextDue === null || due < nextDue) course.next = task;
     }
+    // Keep the course reachable when its last task is hidden, without counting that task.
+    for (const task of hiddenTasks) entry(courseLabelFor(task)?.code);
     const codeForId = new Map(courseBook.map((course) => [course.id, course.code]));
     for (const announcement of announcements) {
       const course = entry(announcement.courseCode ?? (announcement.courseId ? codeForId.get(announcement.courseId) : null));
@@ -172,7 +174,7 @@ export function useCourseList() {
       if (found) found.percent = summarizeCourse(course).percent;
     }
     return [...byKey.values()].sort((left, right) => left.key.localeCompare(right.key));
-  }, [tasks, doneIds, now, courseLabelFor, courseColorFor, announcements, courseBook, changes.store, materials, grades]);
+  }, [tasks, hiddenTasks, doneIds, now, courseLabelFor, courseColorFor, announcements, courseBook, changes.store, materials, grades]);
 
   return { ready: ready && changes.ready, courses, outlineFor };
 }

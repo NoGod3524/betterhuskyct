@@ -183,7 +183,7 @@ src/
 │  ├─ demo-note.tsx                              # 首次同步前课程区各页的「演示预览」提示
 │  ├─ connect-section.tsx                        # 已连接的日历、课程列表、怎么连接
 │  ├─ todo-section.tsx                           # 待办列表：未完成的按时间，已完成的另放
-│  ├─ task-card.tsx                              # 一条任务：徽标、时间、教室、课程选择
+│  ├─ task-card.tsx, task-actions.tsx            # 任务详情、备注、编辑、隐藏和课程链接
 │  ├─ course-picker.tsx                          # 单条任务的课程覆盖
 │  ├─ task-overview.tsx                          # 未完成的计数：未来 7 天、逾期、无日期
 │  ├─ exam-list.tsx                              # 还没到的考试和剩余天数
@@ -211,7 +211,7 @@ src/
    ├─ date-utils.ts, format-date.ts              # 本地日期工具；所有日期写成 yyyy/mm/dd
    ├─ clock.ts, use-in-browser.ts                # 让「现在」持续走动；等浏览器加载后再显示时间
    ├─ subscriptions.ts                           # 日历列表：缓存的事件、名字、归到哪门课
-   ├─ event-overlay.ts, custom-events.ts         # 对同步事件的修改；学生自己加的事件
+   ├─ event-overlay.ts, custom-events.ts, event-draft.ts # 隐藏任务、自建事项和单个字段的修改
    ├─ completion-storage.ts                      # 已完成任务 ID 的带版本存储
    ├─ courses.ts, course-catalogue.ts, course-colors.ts# 课程列表和覆盖；UConn 课程目录标题；各课程颜色
    ├─ todo.ts, task-overview.ts, exams.ts, undated-todos.ts# 待办的分组；计数；将到的考试；无日期待办
