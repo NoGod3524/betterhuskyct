@@ -24,7 +24,7 @@ export type Todo = {
   openCount: number;
 };
 
-export function buildTodo(tasks: CalendarTask[], doneIds: Set<string>, now: Date): Todo {
+export function buildTodo(tasks: CalendarTask[], doneIds: Set<string>, now: Date, includeHistory = false): Todo {
   const today = startOfLocalDay(now).valueOf();
   const tomorrow = addDays(startOfLocalDay(now), 1).valueOf();
   const dayAfter = addDays(startOfLocalDay(now), 2).valueOf();
@@ -38,7 +38,7 @@ export function buildTodo(tasks: CalendarTask[], doneIds: Set<string>, now: Date
   for (const task of tasks) {
     if (!isDeadline(task)) continue;
     const due = dueTimestamp(task);
-    if (due === null || due < from || due >= to) continue;
+    if (due === null || (!includeHistory && (due < from || due >= to))) continue;
     dated.push({ task, due });
   }
   dated.sort((a, b) => a.due - b.due);

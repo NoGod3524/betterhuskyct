@@ -55,7 +55,7 @@ export function TodoSection() {
  */
 export function TodoList({ course: fixedCourse = null, outlineFor }: { course?: string | null; outlineFor: CourseOutlineLookup }) {
   const {
-    now, locale, tasks, hiddenTasks, unhideEvent, doneIds, doneLabelFor, toggleTaskCompletion,
+    now, locale, tasks, hiddenTasks, unhideEvent, doneIds, doneLabelFor, toggleTaskCompletion, scope,
     courseLabelFor, courseColorFor, hasGrades, announcements, exportTasks, exportCalendar,
   } = useCalendar();
   const plan = useAiPlan();
@@ -91,7 +91,7 @@ export function TodoList({ course: fixedCourse = null, outlineFor }: { course?: 
       : course ? list.filter((task) => courseLabelFor(task)?.code === course) : list;
     return { shown: scoped(tasks), hidden: scoped(hiddenTasks) };
   }, [tasks, hiddenTasks, course, fixedCourse, courseLabelFor]);
-  const todo = useMemo(() => buildTodo(shown, doneIds, now), [shown, doneIds, now]);
+  const todo = useMemo(() => buildTodo(shown, doneIds, now, !!scope.selected), [shown, doneIds, now, scope.selected]);
   const empty = todo.openCount === 0 && todo.done.length === 0;
 
   // The whole term, not the window above, and not narrowed by the course filter.
@@ -266,7 +266,7 @@ export function TodoList({ course: fixedCourse = null, outlineFor }: { course?: 
       )}
 
       <div className="mt-6 empty:hidden">
-        <UndatedTodoList locale={locale} course={fixedCourse ? null : course} />
+        <UndatedTodoList locale={locale} course={fixedCourse ?? course} />
       </div>
 
       {hidden.length > 0 && (

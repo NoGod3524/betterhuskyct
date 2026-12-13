@@ -42,12 +42,12 @@ export function applyFilters<T extends Pick<Announcement, "id" | "posted" | "ann
 // --- the original on HuskyCT ------------------------------------------------------------------------
 
 /** The course ids HuskyCT uses, by course code, from the grades the helper brought; empty if there are none. */
-export function huskyctCourseIds(gradesRaw: string | null): Map<string, string> {
+export function huskyctCourseIds(gradesRaw: string | null, includes: (id: string) => boolean = () => true): Map<string, string> {
   const ids = new Map<string, string>();
   if (!gradesRaw) return ids;
   try {
     const snapshot = parseStoredGrades(JSON.parse(gradesRaw));
-    for (const course of snapshot?.courses ?? []) if (course.code) ids.set(normaliseCourseCode(course.code).toUpperCase(), course.id);
+    for (const course of snapshot?.courses ?? []) if (course.code && includes(course.id)) ids.set(normaliseCourseCode(course.code).toUpperCase(), course.id);
   } catch {
     // Unreadable: no ids, and the link goes to HuskyCT's course list.
   }
@@ -55,7 +55,7 @@ export function huskyctCourseIds(gradesRaw: string | null): Map<string, string> 
 }
 
 /** Where to read the original: the course's announcements on HuskyCT when its id is known, else the course list. */
-export function originalUrl(courseCode: string | null, ids: Map<string, string>): string {
-  const id = courseCode ? ids.get(normaliseCourseCode(courseCode).toUpperCase()) : undefined;
+export function originalUrl(courseCode: string | null, ids: Map<string, string>, sourceCourseId?: string): string {
+  const id = sourceCourseId ?? (courseCode ? ids.get(normaliseCourseCode(courseCode).toUpperCase()) : undefined);
   return id && /^_\d+_\d+$/.test(id) ? `https://lms.uconn.edu/ultra/courses/${id}/announcements` : "https://lms.uconn.edu/ultra/course";
 }

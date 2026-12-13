@@ -126,6 +126,7 @@ test("the same helper collects API metadata headlessly with include credentials 
   const tasks = parseSyncPayloadValue(result.snapshot.tasks);
   assert.ok(tasks);
   assert.equal(tasks.exportedAt, result.snapshot.at);
+  assert.deepEqual(tasks.courseTerms, { [PRIMARY]: "1268", [SECONDARY]: "1268" });
   assert.equal(tasks.feeds[0].events.length, 1, "Calendar and To Do identities diverged");
   assert.equal((tasks.feeds[0].events[0] as { sourceCourseId?: string }).sourceCourseId, PRIMARY);
   assert.equal(tasks.announcements[0].body, "The seminar is Monday.");

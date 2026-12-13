@@ -59,9 +59,9 @@ function CandidateRow({ announcement, candidate, locale, versionAt }: { announce
     let taskId: string;
     try {
       if (made.kind === "event") {
-        taskId = addCustomEvent(made.input);
+        taskId = addCustomEvent({ ...made.input, sourceCourseId: announcement.sourceCourseId });
       } else if (plan) {
-        taskId = plan.addUndated(made.todo);
+        taskId = plan.addUndated({ ...made.todo, sourceCourseId: announcement.sourceCourseId });
       } else {
         return;
       }

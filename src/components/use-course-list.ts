@@ -15,6 +15,7 @@ import { parseStoredGrades, summarizeCourse, type GradesSnapshot } from "@/lib/g
 import { GRADES_CHANGED, GRADES_STORAGE_KEY } from "@/lib/grades-store";
 import type { MaterialsIndex } from "@/lib/materials";
 import { openMaterialsStore } from "@/lib/materials-store";
+import { scopedGrades, scopedMaterials } from "@/lib/terms";
 
 /** One course as the course list shows it, gathered from every source that names it. */
 export type CourseSummary = {
@@ -103,22 +104,24 @@ const directOnly = courseOutlineLookup({});
 
 /** Read each source once per list. Never guess a section while the other sources are loading. */
 export function useCourseSources() {
-  const { calendarReady, isImported, tasks, courseLabelFor, subscriptions, announcements } = useCalendar();
+  const { calendarReady, isImported, tasks, courseLabelFor, subscriptions, announcements, scope } = useCalendar();
   const status = useSyncStatus();
-  const { index: materials, loaded: materialsLoaded, refreshing } = useMaterialsIndex();
-  const { grades, loaded: gradesLoaded } = useGrades();
+  const { index, loaded: materialsLoaded, refreshing } = useMaterialsIndex();
+  const { grades: savedGrades, loaded: gradesLoaded } = useGrades();
+  const materials = useMemo(() => scopedMaterials(index, scope), [index, scope]);
+  const grades = useMemo(() => scopedGrades(savedGrades, scope), [savedGrades, scope]);
   const ready = calendarReady && materialsLoaded && gradesLoaded;
   // A real gradebook or directory can arrive before the first calendar.
   const demoCodes = useMemo(() => isImported ? [] : tasks
     .filter((task) => !isCustomEventId(task.id))
     .map((task) => courseLabelFor(task)?.code), [isImported, tasks, courseLabelFor]);
   const lookup = useMemo(() => courseOutlineLookup({
-    subscriptions,
+    subscriptions: subscriptions.map((feed) => ({ events: feed.events.filter((event) => scope.includes(event.sourceCourseId)) })),
     announcements,
-    courses: [...(grades?.courses ?? []), ...(materials?.courses ?? []), ...(status?.courses ?? [])],
+    courses: [...(grades?.courses ?? []), ...(materials?.courses ?? []), ...(status?.courses ?? []).filter((course) => scope.includes(course.id))],
     demoCodes,
-  }), [subscriptions, announcements, grades, materials, status, demoCodes]);
-  return { ready, materials, grades, outlineFor: ready && !refreshing ? lookup : directOnly };
+  }), [subscriptions, announcements, grades, materials, status, demoCodes, scope]);
+  return { ready, materials, grades, index, savedGrades, outlineFor: ready && !refreshing ? lookup : directOnly };
 }
 
 /**
@@ -126,9 +129,18 @@ export function useCourseSources() {
  * shows up in the deadlines, announcements, files, grades or changes, so nothing has to be set up.
  */
 export function useCourseList() {
-  const { tasks, hiddenTasks, doneIds, now, courseLabelFor, courseColorFor, announcements, courses: courseBook } = useCalendar();
+  const { tasks, hiddenTasks, doneIds, now, courseLabelFor, courseColorFor, announcements, courses: courseBook, terms, calendarTerms } = useCalendar();
   const changes = useChanges();
-  const { ready, materials, grades, outlineFor } = useCourseSources();
+  const { ready, materials, grades, index, savedGrades, outlineFor } = useCourseSources();
+  // The helper knows about past memberships with no saved rows. Offer only terms with data here.
+  const available = useMemo(() => {
+    const known = new Set(calendarTerms);
+    for (const row of [...(index?.courses ?? []), ...(savedGrades?.courses ?? [])]) {
+      if (terms.courses[row.id]) known.add(terms.courses[row.id]);
+    }
+    for (const term of Object.values(terms.courses)) if (terms.archived[term]) known.add(term);
+    return [...known].sort().reverse();
+  }, [index, savedGrades, terms, calendarTerms]);
 
   const courses = useMemo(() => {
     const byKey = new Map<string, CourseSummary>();
@@ -176,5 +188,5 @@ export function useCourseList() {
     return [...byKey.values()].sort((left, right) => left.key.localeCompare(right.key));
   }, [tasks, hiddenTasks, doneIds, now, courseLabelFor, courseColorFor, announcements, courseBook, changes.store, materials, grades]);
 
-  return { ready: ready && changes.ready, courses, outlineFor };
+  return { ready: ready && changes.ready, courses, outlineFor, available };
 }

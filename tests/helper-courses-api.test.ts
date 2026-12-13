@@ -97,6 +97,9 @@ test("the term is the readable id's prefix, else read from the term's name, else
   assert.equal(helper.termOfCourse({ courseId: "1263-UCONN-CHEM-1127Q-SEC001-1" }), "1263");
   assert.equal(helper.termOfCourse({ courseId: "no-prefix", term: { name: "Fall 2026" } }), "1268");
   assert.equal(helper.termOfCourse({ term: { name: "Spring 2027" } }), "1273");
+  assert.equal(helper.termOfCourse({ term: { name: "Winter Session 2027" } }), "1271");
+  assert.equal(helper.termOfCourse({ courseId: "1271-UCONN-COMM-1000" }), "1271");
+  assert.equal(helper.termOfCourse({ courseId: "1999-test" }), null);
   assert.equal(helper.termOfCourse({ term: { name: "Summer 2026" } }), "1265");
   assert.equal(helper.termOfCourse({ term: { name: "Whenever" } }), null);
   assert.equal(helper.termOfCourse({}), null);

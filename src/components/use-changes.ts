@@ -26,9 +26,12 @@ function read(): string | null | typeof UNAVAILABLE {
 
 /** The server and first browser render agree; saved entries arrive after hydration. */
 export function useChanges() {
-  const { now } = useCalendar();
+  const { now, scope } = useCalendar();
   const raw = useSyncExternalStore(subscribe, read, () => undefined);
-  const store = useMemo(() => parseChanges(typeof raw === "string" ? raw : null, now), [raw, now]);
+  const store = useMemo(() => {
+    const all = parseChanges(typeof raw === "string" ? raw : null, now);
+    return { ...all, entries: all.entries.filter(scope.includesChange) };
+  }, [raw, now, scope]);
   return { store, ready: raw !== undefined, unavailable: raw === UNAVAILABLE };
 }
 

@@ -57,9 +57,9 @@ export async function openGradesStore(): Promise<GradesStore> {
       const snapshot = mergeGrades(before, { ...incoming, courses: accepted });
       write(snapshot, mergeChangeStores(parseChanges(storage.getItem(CHANGES_KEY)), historyForSource(history, "grades"), new Date()));
     }),
-    markSeen: async () => withChangesLock(() => {
+    markSeen: async (courseIds) => withChangesLock(() => {
       const latest = read();
-      if (latest) write(markChangesSeen(latest));
+      if (latest) write(markChangesSeen(latest, courseIds));
     }),
     clear: async () => withChangesLock(() => {
       const changes = parseChanges(storage.getItem(CHANGES_KEY));

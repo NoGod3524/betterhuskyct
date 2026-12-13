@@ -13,6 +13,7 @@ import {
   type CourseBook,
 } from "./courses.ts";
 import { isRecord } from "./is-record.ts";
+import { parseCourseTerms, type CourseTerms } from "./terms.ts";
 
 /**
  * What one sync carries: the calendar, the ticks, the courses, the announcements.
@@ -60,6 +61,8 @@ export type SyncPayload = {
   reopened: string[];
   /** Each course's colour on HuskyCT, by code. Optional on input, like the announcements. */
   courseColors: CourseColors;
+  /** Stable course IDs shared by tasks, announcements, gradebooks and file directories. */
+  courseTerms?: CourseTerms;
 };
 
 function isValidDateString(value: unknown): value is string {
@@ -133,6 +136,7 @@ export function parseSyncPayloadValue(parsed: unknown): SyncPayload | null {
     doneByHuskyct,
     reopened,
     courseColors: parseCourseColors(parsed.courseColors),
+    ...(parsed.courseTerms === undefined ? {} : { courseTerms: parseCourseTerms(parsed.courseTerms) }),
   };
 }
 
@@ -155,6 +159,7 @@ export function buildSyncPayload(input: {
   doneByHuskyct?: Iterable<[string, DoneReason]>;
   reopened?: Iterable<string>;
   courseColors?: CourseColors;
+  courseTerms?: CourseTerms;
   now?: Date;
 }): SyncPayload {
   return {
@@ -170,6 +175,7 @@ export function buildSyncPayload(input: {
     doneByHuskyct: Object.fromEntries(input.doneByHuskyct ?? []),
     reopened: [...(input.reopened ?? [])].slice(0, 5000),
     courseColors: { ...(input.courseColors ?? {}) },
+    ...(input.courseTerms ? { courseTerms: parseCourseTerms(input.courseTerms) } : {}),
   };
 }
 
@@ -185,5 +191,6 @@ export function serialiseSyncPayload(payload: SyncPayload): string {
     doneByHuskyct: payload.doneByHuskyct,
     reopened: payload.reopened,
     courseColors: payload.courseColors,
+    courseTerms: payload.courseTerms,
   });
 }

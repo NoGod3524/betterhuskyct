@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 
 import { useCalendar } from "@/components/calendar-provider";
+import { withTerm } from "@/lib/terms";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { markChangesAsRead, useChanges } from "@/components/use-changes";
 import { CHANGES_RETENTION_DAYS, MAX_CHANGES, type ChangeEntry } from "@/lib/changes";
@@ -50,7 +51,7 @@ export function changeHref(entry: ChangeEntry): string | null {
 }
 
 export function ChangesSection({ preview = false, course = null }: { preview?: boolean; /** On a course's page: only that course's changes, under no heading. */ course?: string | null }) {
-  const { locale, courseColorFor } = useCalendar();
+  const { locale, courseColorFor, scope } = useCalendar();
   const { store: allChanges, ready, unavailable } = useChanges();
   const store = useMemo(
     () => (course ? { ...allChanges, entries: allChanges.entries.filter((entry) => courseKey(entry.courseCode) === course) } : allChanges),
@@ -78,7 +79,7 @@ export function ChangesSection({ preview = false, course = null }: { preview?: b
 
   async function markRead(ids?: readonly string[]) {
     // On a course's page "all" means all of this course's, not every course's.
-    const which = ids ?? (course ? store.entries.filter((entry) => !entry.read).map((entry) => entry.id) : undefined);
+    const which = ids ?? store.entries.filter((entry) => !entry.read).map((entry) => entry.id);
     setSaveFailed(!(await markChangesAsRead(which)));
   }
 
@@ -146,7 +147,7 @@ export function ChangesSection({ preview = false, course = null }: { preview?: b
                         ) : null}
                         {entry.detail?.text ? <p className="mt-1 whitespace-pre-line break-words text-sm text-[var(--muted)]">{entry.detail.text}</p> : null}
                         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold text-[var(--link)]">
-                          {entry.ref ? <Link href={changeHref(entry)!} className="tap-link hover:underline">{t(locale, "changes.openPage", { page: t(locale, PAGE_LABELS[entry.ref.page]) })}</Link> : null}
+                          {entry.ref ? <Link href={withTerm(changeHref(entry)!, scope.selected)} className="tap-link hover:underline">{t(locale, "changes.openPage", { page: t(locale, PAGE_LABELS[entry.ref.page]) })}</Link> : null}
                           {!entry.read ? <button type="button" onClick={() => markRead([entry.id])} aria-label={t(locale, "changes.markReadLabel", { title: entry.title })} className="tap-link hover:underline">{t(locale, "changes.markRead")}</button> : null}
                         </div>
                       </div>

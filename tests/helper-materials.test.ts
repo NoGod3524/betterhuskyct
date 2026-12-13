@@ -220,7 +220,8 @@ test("term codes read as seasons", () => {
   assert.equal(helper.termLabel(1268), "Fall 2026");
   assert.equal(helper.termLabel(1273), "Spring 2027");
   assert.equal(helper.termLabel(1275), "Summer 2027");
-  assert.equal(helper.termLabel(1261), null);
+  assert.equal(helper.termLabel(1261), "Winter 2026");
+  assert.equal(helper.termLabel(1262), null);
 });
 
 test("the file store's signed address names the file", () => {
@@ -349,7 +350,11 @@ test("a sync with oversized files reports sent:false, keeps pending, and shows t
     postMessage(message: unknown, origin: string) {
       const data = message as Record<string, unknown>;
       if (data.protocol === "betterhuskyct/materials@1") app.target.postMessage(message, origin);
-      else if (data.protocol === "betterhuskyct/grades@1") {
+      else if (data.protocol === "betterhuskyct/grades@1" || data.protocol === "betterhuskyct/tasks@1") {
+        // A metadata-only reading still sends the course identities before grades and files.
+        if (data.protocol === "betterhuskyct/tasks@1" && data.kind === "sync") {
+          assert.ok((data.payload as { courseTerms?: Record<string, string> }).courseTerms?.[MATH]);
+        }
         const reply = data.kind === "hello" ? { protocol: data.protocol, kind: "ready" } : { protocol: data.protocol, kind: "stored", ok: true };
         window.dispatchEvent(new window.MessageEvent("message", { data: reply, origin: "https://betterhuskyct.vercel.app" }));
       } else if (data.protocol === "betterhuskyct/sync@1" && data.kind === "done") finish(data);

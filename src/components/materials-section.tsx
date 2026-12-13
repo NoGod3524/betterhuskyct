@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 
 import { useCalendar } from "@/components/calendar-provider";
+import { scopedMaterials } from "@/lib/terms";
 import { useMaterialsExport } from "@/components/use-materials-export";
 import { DemoNote } from "@/components/demo-note";
 import { Chip, FileIcon, FolderView, LinkGroup, PartButton, SmallButton, Toggle } from "@/components/materials-parts";
@@ -81,7 +82,7 @@ export function MaterialsSection({
   /** On a course's page: only that course, open, with no heading, chips or all-course buttons. */
   course?: string | null;
 }) {
-  const { locale, courseColorFor, calendarReady, isImported, now: clock } = useCalendar();
+  const { locale, courseColorFor, calendarReady, isImported, now: clock, scope } = useCalendar();
   const [store, setStore] = useState<MaterialsStore | null>(null);
   const [index, setIndex] = useState<MaterialsIndex | null>(null);
   const [files, setFiles] = useState<Map<string, StoredFile>>(new Map());
@@ -162,7 +163,8 @@ export function MaterialsSection({
 
   // Before the first sync, examples show what this page is for; nothing about them is stored.
   const demo = ready && calendarReady && !isImported && (index?.courses.length ?? 0) === 0;
-  const courses = useMemo(() => (demo ? createDemoMaterials(clock).courses : (index?.courses ?? [])), [demo, index, clock]);
+  const visibleIndex = useMemo(() => scopedMaterials(index, scope), [index, scope]);
+  const courses = useMemo(() => (demo ? createDemoMaterials(clock).courses : (visibleIndex?.courses ?? [])), [demo, visibleIndex, clock]);
 
   // A file not seen on this page before is marked new while the student is on it, and counted as
   // seen when they leave.
@@ -185,7 +187,7 @@ export function MaterialsSection({
     ? courses.filter((entry) => courseKey(entry.code) === course)
     : courseFilter ? courses.filter((entry) => entry.id === courseFilter) : courses;
 
-  const { writePicker, exporting, exportToFolder, exportZip, exportPart } = useMaterialsExport(index, files, setNotice);
+  const { writePicker, exporting, exportToFolder, exportZip, exportPart } = useMaterialsExport(visibleIndex, files, setNotice);
 
   /** Every course and group on the page, for "Expand all". */
   const everyKey = useMemo(() => {

@@ -15,6 +15,8 @@ import { useCourseBook } from "@/components/use-course-book";
 import { useCourseCatalogue } from "@/components/use-course-catalogue";
 import { useEventEdits } from "@/components/use-event-edits";
 import { useReminders } from "@/components/use-reminders";
+import { TERMS_CHANGED, useTerms } from "@/components/use-terms";
+import { mergeTerms, parseTerms, projectTerm, TERMS_KEY, type TermScope, type TermStore } from "@/lib/terms";
 import { restoreCustomTicks, restoreTicks, useTaskStatus, type CompletionSource } from "@/components/use-task-status";
 import { isDeadline } from "@/lib/calendar-types";
 import { formatDate } from "@/lib/format-date";
@@ -105,6 +107,10 @@ import {
 } from "@/lib/i18n";
 
 type CalendarContextValue = {
+  terms: TermStore;
+  calendarTerms: string[];
+  scope: TermScope;
+  forTerm: (term: string | null) => ReturnType<typeof projectTerm>;
   now: Date;
   calendarReady: boolean;
   locale: Locale;
@@ -191,6 +197,10 @@ type CalendarContextValue = {
 
 const CalendarContext = createContext<CalendarContextValue | null>(null);
 
+export function useTermScope() {
+  return useContext(CalendarContext)?.scope;
+}
+
 export function useCalendar(): CalendarContextValue {
   const value = useContext(CalendarContext);
   if (!value) {
@@ -227,7 +237,8 @@ export function CalendarProvider({
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   // Course announcements. They arrive by sync only — the app never fetches
   // HuskyCT itself — so this is empty on a device that has never been sent any.
-  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [allAnnouncements, setAnnouncements] = useState<Announcement[]>([]);
+  const terms = useTerms();
   // True while the demo data is what the pages show, because nothing has been imported yet.
   const [demoMode, setDemoMode] = useState(true);
   const [restoredFromStorage, setRestoredFromStorage] = useState(false);
@@ -239,7 +250,7 @@ export function CalendarProvider({
   const subscriptionsRef = useRef<Subscription[]>([]);
 
   const hasSubscriptions = subscriptions.length > 0;
-  const isImported = hasSubscriptions && !demoMode;
+  const isImported = (hasSubscriptions && !demoMode) || Object.keys(terms.courses).length > 0;
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -278,11 +289,26 @@ export function CalendarProvider({
   // neutral until this browser has restored its clock and saved calendar.
   const demoTasks = useMemo(() => calendarReady ? createDemoTasks(now) : [], [calendarReady, now]);
   // Demo rows have no saved identity. Own events can be hidden even before a first sync.
-  const { tasks, hiddenTasks } = useMemo(() => {
+  const all = useMemo(() => {
     const imported = isImported ? mergeTasks(subscriptions) : [];
     const lists = partitionEvents([...imported, ...customEvents], eventOverlay);
     return isImported ? lists : { ...lists, tasks: [...demoTasks, ...lists.tasks] };
   }, [isImported, subscriptions, demoTasks, eventOverlay, customEvents]);
+
+  // Only a course page may browse a specific term. Reminders, exports and Today stay on active data.
+  const forTerm = useCallback((term: string | null) =>
+    projectTerm(terms, term, all.tasks, all.hiddenTasks, allAnnouncements), [terms, all, allAnnouncements]);
+  const { tasks, hiddenTasks, announcements, scope } = useMemo(() => forTerm(null), [forTerm]);
+  const calendarTerms = useMemo(() => {
+    const found = new Set<string>();
+    for (const rows of [all.tasks, all.hiddenTasks, allAnnouncements]) {
+      for (const row of rows) {
+        const term = row.sourceCourseId && terms.courses[row.sourceCourseId];
+        if (term) found.add(term);
+      }
+    }
+    return [...found];
+  }, [all, allAnnouncements, terms]);
 
   const taskOwners = useMemo(() => taskOwnerIndex(subscriptions), [subscriptions]);
   const catalogueReady = useCourseCatalogue(tasks);
@@ -301,7 +327,7 @@ export function CalendarProvider({
   const courseCodeFor = useCallback((task: CalendarTask) => labelFor(task)?.code ?? null, [labelFor]);
 
   const completionSource: CompletionSource = isImported ? "imported" : "demo";
-  const status = useTaskStatus({ tasks, courseCodeFor, catalogueReady, source: completionSource, subscriptionsRef, locale, setError });
+  const status = useTaskStatus({ tasks: all.tasks, scope, courseCodeFor, catalogueReady, source: completionSource, subscriptionsRef, locale, setError });
   const { setCompletedIds, setReopened, setSyncedDone, doneIds } = status;
 
   // Work already handed in is not due soon.
@@ -366,13 +392,7 @@ export function CalendarProvider({
   // returned cleanup is the effect's, so an unmounted provider stops ticking.
   useEffect(() => watchClock(() => setNow(new Date()), window), []);
 
-  /**
-   * Throws the collected announcements away.
-   *
-   * There has to be a way out. Sync only ever adds, so without this a term of
-   * announcements collected by mistake — or a course the user has finished —
-   * would sit on the page until storage was cleared wholesale.
-   */
+  /** Explicitly clearing the collection is independent of hiding a semester. */
   async function dropAnnouncements() {
     try {
       await withChangesLock(() => {
@@ -439,6 +459,8 @@ export function CalendarProvider({
     const { moves } = merged;
     const nextSynced = moveMap(mergeDone(before.doneByHuskyct, Object.entries(payload.doneByHuskyct)), moves);
     const nextColors = mergeCourseColors(restoreCourseColors(window.localStorage), payload.courseColors);
+    const nextTerms = payload.courseTerms && Object.keys(payload.courseTerms).length
+      ? mergeTerms(parseTerms(window.localStorage.getItem(TERMS_KEY)), payload.courseTerms) : null;
     const nextReopened = moveSet(new Set([...restoreReopened(window.localStorage), ...payload.reopened]), moves);
     const nextOverlay = moves.length > 0 ? moveOverlay(restoreEventOverlay(window.localStorage), moves) : null;
     const nextMoveLog = moves.length > 0 ? recordMoves(restoreMoveLog(window.localStorage), moves, new Date()) : null;
@@ -457,6 +479,7 @@ export function CalendarProvider({
       staged.setItem(VERSIONS_KEY, JSON.stringify(versions));
       saveChanges(staged, changes);
       if (backgroundStatus) staged.setItem(SYNC_STATUS_KEY, JSON.stringify(backgroundStatus));
+      if (nextTerms) staged.setItem(TERMS_KEY, JSON.stringify(nextTerms));
       saveCompletedTaskIds(staged, "imported", plan.ticksToSave);
       if (!saveSyncedDone(staged, nextSynced) || !saveCourseColors(staged, nextColors) || !saveReopened(staged, nextReopened)) {
         throw new Error(t(locale, "errors.saveFailed"));
@@ -466,6 +489,7 @@ export function CalendarProvider({
     });
     window.dispatchEvent(new window.Event(CHANGES_CHANGED));
     window.dispatchEvent(new window.Event(VERSIONS_CHANGED));
+    if (nextTerms) window.dispatchEvent(new window.Event(TERMS_CHANGED));
     if (nextOverlay) setEventOverlay(nextOverlay);
     if (nextMoveLog) setMoveLog(nextMoveLog);
     subscriptionsRef.current = merged.subscriptions;
@@ -603,6 +627,10 @@ export function CalendarProvider({
   }
 
   const value: CalendarContextValue = {
+    terms,
+    calendarTerms,
+    scope,
+    forTerm,
     now,
     calendarReady,
     locale,
@@ -633,7 +661,7 @@ export function CalendarProvider({
     calendarName: subscriptions.length === 1 ? subscriptions[0].name : null,
     formattedImportedAt,
     isImported,
-    hasSavedImport: hasSubscriptions,
+    hasSavedImport: hasSubscriptions || isImported,
     restoredFromStorage,
     subscriptions,
     addFeedCourse,
@@ -663,4 +691,13 @@ export function CalendarProvider({
   };
 
   return <CalendarContext.Provider value={value}>{children}</CalendarContext.Provider>;
+}
+
+/** Scope just the course browser. The raw feeds stay available to sync and course lookup. */
+export function CourseTerm({ term, children }: { term: string | null; children: ReactNode }) {
+  const calendar = useCalendar();
+  const { forTerm } = calendar;
+  const view = useMemo(() => term ? forTerm(term) : null, [forTerm, term]);
+  if (!view) return children;
+  return <CalendarContext.Provider value={{ ...calendar, ...view }}>{children}</CalendarContext.Provider>;
 }

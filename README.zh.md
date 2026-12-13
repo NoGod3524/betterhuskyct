@@ -67,6 +67,7 @@ BetterHuskyCT 是在 UConn 对着 HuskyCT（Blackboard）做的，而它恰好�
 - **日历里的 UConn 校历** —— 教务处的日期直接叠加在月历上，所有人都有，不需要助手：假期、开课和最后一天上课、加退课、退课和 Pass/Fail 截止、复习日和期末考试会把整天标成醒目的颜色，选课开始等其余日期安静地显示。只和学位申请人、教职员工有关的日期不显示。服务器每天从 registrar.uconn.edu 读一次，读不到时用保存的备份
 - **完成勾选** —— 勾选任务；状态存在浏览器里，刷新不丢
 - **待办完成率** —— 整学期的完成情况，总体与各课程
+- **学期归档** —— 在课程页选择学期，随时查看、归档或恢复。助手按美东时间在 1 月 1 日、1 月 22 日、6 月 1 日和 8 月 1 日切换学期，切换后继续读取上一学期 21 天，冬季学期单独识别。只有手动确认才会归档，数据仍保留在本机，学期不明的课程继续显示。备份包含课程所属学期和归档状态。
 - **English / 简体中文** —— 一键切换语言，选择会被记住
 - **本地持久化** —— 再次同步，勾选状态会保留
 - **隐私优先设计** —— 不要 NetID、不要密码、不要账号。助手带来的一切只存在这个浏览器里
@@ -154,6 +155,7 @@ src/
 │  ├─ use-course-book.ts                         # 学生命名的课程，以及每个任务属于哪门课
 │  ├─ use-event-edits.ts                         # 手动修正、自己添加的事项、截止日期改动提示
 │  ├─ use-task-status.ts                         # 哪些已完成：勾选、HuskyCT 成绩册、重新打开的任务
+│  ├─ term-picker.tsx, use-terms.ts              # 按学期查看课程，在本机归档或恢复学期
 │  ├─ use-reminders.ts                           # 网页自己的截止提醒
 │  ├─ use-course-catalogue.ts                    # 有任务需要时才下载课程目录
 │  ├─ app-shell.tsx                              # 侧栏、带同步和搜索的顶栏、分区标签、页脚
@@ -216,6 +218,7 @@ src/
    ├─ courses.ts, course-catalogue.ts, course-colors.ts# 课程列表和覆盖；UConn 课程目录标题；各课程颜色
    ├─ todo.ts, task-overview.ts, exams.ts, undated-todos.ts# 待办的分组；计数；将到的考试；无日期待办
    ├─ task-status.ts                             # 成绩册说哪些 deadline 已经完成，以及原因
+   ├─ terms.ts                                   # 课程 ID、学期边界与归档视图
    ├─ reminders.ts, quick-add.ts, search.ts, seen.ts# 快到期检测；添加表单；搜索；「新」标记
    ├─ course-key.ts                              # 课程在各数据源里的统一名字、网址和标签
    ├─ course-outline.ts                          # 汇总各数据源中的 HuskyCT 课程 ID，避免同号课程跳错教学班

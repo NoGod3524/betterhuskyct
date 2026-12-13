@@ -12,6 +12,7 @@ export type UndatedTodo = {
   id: string;
   title: string;
   course: string | null;
+  sourceCourseId?: string;
   note: string | null;
   done: boolean;
   addedAt: string;
@@ -32,6 +33,7 @@ export function parseUndatedTodo(value: unknown): UndatedTodo | null {
     id: value.id,
     title: value.title,
     course: value.course as string | null,
+    ...(typeof value.sourceCourseId === "string" && /^_\d+_\d+$/.test(value.sourceCourseId) ? { sourceCourseId: value.sourceCourseId } : {}),
     note: value.note as string | null,
     done: value.done,
     addedAt: value.addedAt,

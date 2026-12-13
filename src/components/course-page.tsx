@@ -6,6 +6,8 @@ import { ArrowLeft } from "lucide-react";
 
 import { AnnouncementsSection } from "@/components/announcements-section";
 import { useCalendar } from "@/components/calendar-provider";
+import { termName } from "@/components/term-picker";
+import { withTerm } from "@/lib/terms";
 import { ChangesSection } from "@/components/changes-section";
 import { CourseOutlineLink } from "@/components/course-outline-link";
 import { GradesSection } from "@/components/grades-section";
@@ -35,7 +37,7 @@ function badgeFor(tab: CourseTab, course: CourseSummary): number {
  * The tab is in the address (?tab=grades), so a change can link straight to it and Back works.
  */
 export function CoursePage({ slug, summariesEnabled }: { slug: string; summariesEnabled: boolean }) {
-  const { locale } = useCalendar();
+  const { locale, scope, terms } = useCalendar();
   const { ready, courses, outlineFor } = useCourseList();
   const params = useSearchParams();
   const router = useRouter();
@@ -45,7 +47,7 @@ export function CoursePage({ slug, summariesEnabled }: { slug: string; summaries
   const course = courses.find((entry) => courseSlug(entry.key) === slug) ?? null;
 
   const back = (
-    <Link href="/courses" className="tap-link inline-flex items-center gap-1.5 text-sm text-[var(--muted)] hover:text-[var(--ink)]">
+    <Link href={withTerm("/courses", scope.selected)} className="tap-link inline-flex items-center gap-1.5 text-sm text-[var(--muted)] hover:text-[var(--ink)]">
       <ArrowLeft size={14} aria-hidden />
       {t(locale, "nav.courses")}
     </Link>
@@ -78,6 +80,9 @@ export function CoursePage({ slug, summariesEnabled }: { slug: string; summaries
           <span className="size-3 shrink-0 rounded-full bg-[var(--blue)]" style={course.color ? { backgroundColor: course.color } : undefined} aria-hidden />
           {course.key}
         </h1>
+        {scope.selected && <span className="text-sm text-[var(--muted)]">
+          {terms.archived[scope.selected] ? t(locale, "terms.archived", { term: termName(locale, scope.selected) }) : termName(locale, scope.selected)}
+        </span>}
         <CourseOutlineLink href={outlineFor(course.key)} locale={locale} />
       </div>
 
@@ -92,7 +97,7 @@ export function CoursePage({ slug, summariesEnabled }: { slug: string; summaries
                 type="button"
                 role="tab"
                 aria-selected={active}
-                onClick={() => router.replace(name === "activity" ? pathname : `${pathname}?tab=${name}`, { scroll: false })}
+                onClick={() => router.replace(withTerm(name === "activity" ? pathname : `${pathname}?tab=${name}`, scope.selected), { scroll: false })}
                 className={`tap-link inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 transition ${
                   active ? "bg-[var(--surface)] text-[var(--ink)] shadow-sm" : "text-[var(--muted)] hover:text-[var(--ink)]"
                 }`}

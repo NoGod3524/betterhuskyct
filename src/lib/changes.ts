@@ -28,6 +28,7 @@ export type ChangeEntry = {
   at: string;
   kind: ChangeKind;
   courseCode: string | null;
+  sourceCourseId?: string;
   title: string;
   detail?: { from?: string; to?: string; text?: string };
   ref?: { page: "/grades" | "/announcements" | "/tasks" | "/materials" | "/calendar"; id?: string };
@@ -53,6 +54,9 @@ function readEntry(value: unknown): ChangeEntry | null {
     id: value.id, at: new Date(value.at).toISOString(), kind: value.kind as ChangeKind,
     courseCode: value.courseCode, title: value.title, read: value.read,
   };
+  if (typeof value.sourceCourseId === "string" && value.sourceCourseId.length <= 100 && /^_\d+_\d+$/.test(value.sourceCourseId)) {
+    entry.sourceCourseId = value.sourceCourseId;
+  }
   if (value.detail !== undefined) {
     if (!isRecord(value.detail)) return null;
     entry.detail = {};

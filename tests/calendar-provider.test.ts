@@ -11,6 +11,7 @@ import { MAX_CUSTOM_EVENTS, buildCustomEvent, saveCustomEvents } from "../src/li
 import { EVENT_OVERLAY_STORAGE_KEY, restoreEventOverlay, saveEventOverlay } from "../src/lib/event-overlay.ts";
 import { SUBSCRIPTIONS_STORAGE_KEY, type Subscription } from "../src/lib/subscriptions.ts";
 import { buildSyncPayload, serialiseSyncPayload } from "../src/lib/sync.ts";
+import { TERMS_KEY } from "../src/lib/terms.ts";
 import { TASKS_PROTOCOL } from "../src/lib/tasks-sync.ts";
 import { t } from "../src/lib/i18n.ts";
 import {
@@ -38,6 +39,7 @@ const dom = installDom();
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { CalendarProvider, useCalendar } = await import("../src/components/calendar-provider.tsx");
+const { setArchived } = await import("../src/components/use-terms.ts");
 
 type Calendar = ReturnType<typeof useCalendar>;
 const { window } = dom;
@@ -760,6 +762,50 @@ test("a helper sync preserves another tab's latest completion choices and keeps 
   assert.equal(app.calendar.doneIds.has(imported), true);
   assert.equal(app.calendar.doneIds.has(own), true);
   await app.unmount();
+});
+
+test("archiving is reversible, persists across late deliveries and keeps legacy rows active", async () => {
+  const app = await mount();
+  const at = "2026-12-10T14:00:00.000Z";
+  const payload = buildSyncPayload({
+    courseTerms: { _1_1: "1268", _2_1: "1271" },
+    feeds: [{ name: "HuskyCT to-do", courseId: null, importedAt: at,
+      events: ["_1_1", "_2_1", undefined].map((sourceCourseId, index) => ({
+        id: "event-" + index, course: "CSE 1010", title: "Lecture " + index, sourceCourseId, start: at,
+        dateKey: null, end: null, allDay: false, location: null, kind: "assignment" as const,
+      })),
+    }],
+    announcements: [{ id: "notice", sourceCourseId: "_1_1", sourceId: "_3_1", courseId: null, courseCode: "CSE 1010",
+      title: "Final", body: "Results", posted: at, announced: at }],
+    completedIds: [], courses: EMPTY_COURSE_BOOK,
+  });
+  try {
+    const blocked = refuseStorageWrite(TERMS_KEY);
+    try {
+      await act(async () => void (await deliverSync(window, payload)));
+      assert.equal(window.localStorage.getItem(SUBSCRIPTIONS_STORAGE_KEY), null);
+      assert.equal(app.calendar.isImported, false);
+    } finally { blocked(); }
+    await act(async () => void (await deliverSync(window, payload)));
+    assert.equal(app.calendar.tasks.length, 3);
+    assert.equal(app.calendar.announcements.length, 1);
+    const restore = refuseStorageWrite(TERMS_KEY);
+    try {
+      await act(async () => assert.equal(await setArchived("1268", true), false));
+      assert.equal(app.calendar.tasks.length, 3);
+    } finally { restore(); }
+    await act(async () => assert.equal(await setArchived("1268", true), true));
+    assert.deepEqual(app.calendar.tasks.map((item) => item.id).sort(), ["event-1", "event-2"]);
+    assert.equal(app.calendar.announcements.length, 0);
+    assert.equal(app.calendar.forTerm("1268").announcements.length, 1);
+    const late = { ...payload, feeds: [], announcements: [{ ...payload.announcements[0], title: "Final scores posted" }] };
+    await act(async () => void (await deliverSync(window, late)));
+    assert.equal(app.calendar.announcements.length, 0);
+    assert.equal(app.calendar.forTerm("1268").tasks[0].id, "event-0");
+    await act(async () => assert.equal(await setArchived("1268", false), true));
+    assert.equal(app.calendar.tasks.length, 3);
+    assert.equal(app.calendar.announcements[0].title, "Final scores posted");
+  } finally { await app.unmount(); }
 });
 
 function refuseStorageWrite(key: string) {

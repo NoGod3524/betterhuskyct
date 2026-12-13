@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Search, X } from "lucide-react";
 
 import { useCalendar } from "@/components/calendar-provider";
+import { scopedGrades, scopedMaterials } from "@/lib/terms";
 import type { GradesSnapshot } from "@/lib/grades";
 import { openGradesStore } from "@/lib/grades-store";
 import { t } from "@/lib/i18n";
@@ -18,7 +19,7 @@ import { SEARCH_KINDS, searchAll } from "@/lib/search";
  * grades live in the browser's own storage, so they are read when it opens, not on every page.
  */
 export function SearchPalette({ iconButton }: { iconButton: string }) {
-  const { locale, tasks, announcements } = useCalendar();
+  const { locale, tasks, announcements, scope } = useCalendar();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -59,8 +60,8 @@ export function SearchPalette({ iconButton }: { iconButton: string }) {
   }, [open]);
 
   const results = useMemo(
-    () => searchAll(query, { tasks, announcements, materials, grades }),
-    [query, tasks, announcements, materials, grades],
+    () => searchAll(query, { tasks, announcements, materials: scopedMaterials(materials, scope), grades: scopedGrades(grades, scope) }),
+    [query, tasks, announcements, materials, grades, scope],
   );
 
   function go(href: string) {

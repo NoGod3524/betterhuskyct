@@ -4,6 +4,8 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 
 import { useCalendar } from "@/components/calendar-provider";
+import { TermPicker } from "@/components/term-picker";
+import { withTerm } from "@/lib/terms";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { openSyncCenter } from "@/components/sync-center";
 import { dueLabel } from "@/components/todo-section";
@@ -13,7 +15,7 @@ import { formatPoints } from "@/lib/grades";
 import { t } from "@/lib/i18n";
 
 function CourseCard({ course }: { course: CourseSummary }) {
-  const { locale } = useCalendar();
+  const { locale, scope } = useCalendar();
   const facts = [
     t(locale, "courses.open", { count: course.open }),
     course.announcements > 0 ? t(locale, "courses.announcements", { count: course.announcements }) : null,
@@ -21,7 +23,7 @@ function CourseCard({ course }: { course: CourseSummary }) {
     course.percent !== null ? t(locale, "grades.percent", { percent: formatPoints(course.percent) }) : null,
   ].filter(Boolean);
   return (
-    <Link href={coursePath(course.key)} className="card group flex items-start gap-3 p-4 transition hover:border-[var(--line-strong)]">
+    <Link href={withTerm(coursePath(course.key), scope.selected)} className="card group flex items-start gap-3 p-4 transition hover:border-[var(--line-strong)]">
       <span className="mt-1.5 size-2.5 shrink-0 rounded-full bg-[var(--blue)]" style={course.color ? { backgroundColor: course.color } : undefined} aria-hidden />
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
@@ -49,7 +51,7 @@ function CourseCard({ course }: { course: CourseSummary }) {
 /** Every course, one card each: what is new, what is due next, and the way into its own page. */
 export function CoursesSection() {
   const { locale, hasSavedImport } = useCalendar();
-  const { ready, courses } = useCourseList();
+  const { ready, courses, available } = useCourseList();
 
   return (
     <section className="mt-6" aria-labelledby="courses-heading">
@@ -60,9 +62,12 @@ export function CoursesSection() {
         ) : null}
       </h1>
       <p className="mt-1.5 text-sm text-[var(--muted)]">{t(locale, "courses.intro")}</p>
+      {ready && available.length > 0 && <TermPicker available={available} />}
 
       {!ready ? (
         <ListSkeleton label={t(locale, "common.loading")} />
+      ) : courses.length === 0 && available.length > 0 ? (
+        <p className="mt-5 text-sm text-[var(--muted)]">{t(locale, "terms.empty")}</p>
       ) : courses.length === 0 ? (
         <div className="mt-4 rounded-xl border border-dashed border-[var(--line-strong)] p-6">
           <p className="text-sm font-semibold">{t(locale, "courses.emptyTitle")}</p>
@@ -72,7 +77,7 @@ export function CoursesSection() {
           </button>
         </div>
       ) : (
-        <div className="mt-5 grid gap-3 md:grid-cols-2">
+        <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2">
           {courses.map((course) => (
             <CourseCard key={course.key} course={course} />
           ))}
