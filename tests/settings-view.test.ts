@@ -85,6 +85,26 @@ test("automatic checks and the kinds of notification are switched from Settings,
   } finally { await view.unmount(); }
 });
 
+test("synced settings keep course corrections collapsed and omit calendar setup", async () => {
+  window.localStorage.clear();
+  const now = new Date().toISOString();
+  const task = { id: "task", course: "STAT 1000Q", title: "Quiz", start: now, end: null, dateKey: null, allDay: false, location: null, kind: "assignment" };
+  window.localStorage.setItem("huskypilot.subscriptions.v1", JSON.stringify({ version: 1, subscriptions: [
+    { id: "feed", name: "HuskyCT to-do", courseId: null, importedAt: now, events: [task] },
+  ] }));
+  const container = window.document.createElement("div");
+  const root = createRoot(container as unknown as Element);
+  try {
+    await act(async () => root.render(createElement(CalendarProvider, { initialNow: now, children: createElement(SettingsSection) })));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 40)); });
+    const panel = container.querySelector("#connect")!;
+    assert.ok(panel);
+    assert.doesNotMatch(panel.textContent ?? "", /calendar|HuskyCT to-do/i);
+    assert.equal(panel.querySelector("summary")?.textContent?.trim(), "Course labels");
+    assert.equal(panel.querySelector("details")?.hasAttribute("open"), false);
+  } finally { await act(async () => root.unmount()); }
+});
+
 test("notifications the browser has not allowed point to the extension, which alone can ask", async () => {
   const view = await render(status(), { permission: false });
   try {

@@ -238,6 +238,53 @@ test("work HuskyCT says is handed in or graded is done, and the rest is still to
   await view.unmount();
 });
 
+test("recognized tasks keep course selection in Edit and cancel preserves an existing override", async () => {
+  const view = await mountTodo();
+  try {
+    await act(async () => view.calendar.addCourse("CSE 1010", "LAB"));
+    const task = view.calendar.tasks.find((row) => row.title === "Essay draft")!;
+    const course = view.calendar.courses[0];
+    await act(async () => view.calendar.setTaskCourse(task.id, course.id));
+    const card = view.checkbox(task.title).closest("article")!;
+    assert.ok(!card.querySelector("select"), "unexpected inline picker");
+    assert.ok(!card.textContent?.includes("Set course"));
+    await view.click(card.querySelector("button[aria-expanded]"));
+    await view.click(view.button("Edit task"));
+    const picker = window.document.querySelector("dialog")!.querySelector("select")!;
+    assert.equal(picker.value, course.id);
+    picker.value = "";
+    await act(async () => { picker.dispatchEvent(new window.Event("change", { bubbles: true })); });
+    await view.click(card.querySelector('dialog button[aria-label="Cancel"]'));
+    assert.equal(view.calendar.courseIdForTask(task.id), course.id);
+    assert.ok(card.textContent?.includes("CSE 1010"));
+  } finally { await view.unmount(); }
+});
+
+test("a missing course can be set directly without assigning other tasks or pinning the deadline", async () => {
+  const view = await mountTodo({ extra: ["Loose task", "Another task"].map((title) => ({
+    title, course: null, start: inDays(2), id: title,
+  })) });
+  try {
+    const task = view.calendar.tasks.find((row) => row.title === "Loose task")!;
+    const card = view.checkbox(task.title).closest("article")!;
+    const set = [...card.querySelectorAll("button")].find((b) => b.textContent === "Set course");
+    assert.ok(set);
+    await view.click(set);
+    const picker = window.document.querySelector("dialog")!.querySelector("select")!;
+    picker.value = "__new";
+    await act(async () => { picker.dispatchEvent(new window.Event("change", { bubbles: true })); });
+    const input = window.document.querySelector('dialog input[aria-label="Course code"]')!;
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(input, "STAT 1000Q");
+    await act(async () => { input.dispatchEvent(new window.Event("input", { bubbles: true })); });
+    await view.click(view.button("Save"));
+    assert.ok(card.textContent?.includes("STAT 1000Q"));
+    assert.equal(view.calendar.courses[0].isDefault, false);
+    assert.equal(view.calendar.courseLabelFor(view.calendar.tasks.find((row) => row.title === "Another task")!), null);
+    assert.equal(restoreEventOverlay(window.localStorage).edits[task.id], undefined);
+    assert.equal(view.calendar.courseIdForTask(task.id), view.calendar.courses[0].id);
+  } finally { await view.unmount(); }
+});
+
 test("done work is kept apart, named for why it is done, and shown on request", async () => {
   const view = await mountTodo({ grades: GRADES });
   assert.ok(!view.text().includes(t("en", "badge.submitted")), "done work showed before it was asked for");
@@ -348,4 +395,38 @@ test("a course's HuskyCT colour, brought with the deadlines, colours its chip an
   assert.ok(view.text().includes("SOCI 1501"), "a course without a colour went missing");
   assert.equal(JSON.parse(window.localStorage.getItem("huskypilot.courseColors.v1") ?? "{}").MATH1070Q, "#1e6ec8", "the colour was not kept");
   await view.unmount();
+});
+
+test("a failed course write rolls back the accompanying rename and leaves the editor open", async () => {
+  const view = await mountTodo();
+  const storage = window.localStorage;
+  const descriptor = Object.getOwnPropertyDescriptor(window, "localStorage");
+  try {
+    const task = view.calendar.tasks.find((row) => row.title === "Essay draft")!;
+    await view.click(view.checkbox(task.title).closest("article")!.querySelector("button[aria-expanded]"));
+    await view.click(view.button("Edit task"));
+    const dialog = window.document.querySelector("dialog")!;
+    const picker = dialog.querySelector("select")!;
+    picker.value = "__none";
+    await act(async () => { picker.dispatchEvent(new window.Event("change", { bubbles: true })); });
+    const title = dialog.querySelector("input")!;
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(title, "Renamed essay");
+    await act(async () => { title.dispatchEvent(new window.Event("input", { bubbles: true })); });
+    Object.defineProperty(window, "localStorage", { configurable: true, value: {
+      getItem: storage.getItem.bind(storage), removeItem: storage.removeItem.bind(storage),
+      setItem(key: string, value: string) {
+        if (key === "huskypilot.courses.v1") throw new Error("Full");
+        storage.setItem(key, value);
+      },
+    } });
+    await view.click(view.button("Save"));
+    assert.equal(dialog.querySelector('[role="alert"]')?.textContent, t("en", "errors.saveFailed"));
+    assert.ok(view.checkbox(task.title));
+    assert.equal(view.calendar.courseIdForTask(task.id), undefined);
+    assert.equal(restoreEventOverlay(storage).edits[task.id], undefined);
+  } finally {
+    if (descriptor) Object.defineProperty(window, "localStorage", descriptor);
+    else Reflect.deleteProperty(window, "localStorage");
+    await view.unmount();
+  }
 });

@@ -8,7 +8,7 @@ export const COURSES_STORAGE_KEY = "huskypilot.courses.v1";
 export const LEGACY_COURSE_LABEL_KEY = "huskypilot.courseLabel.v1";
 
 const COURSES_VERSION = 1;
-const MAX_CODE_LENGTH = 24;
+export const MAX_CODE_LENGTH = 24;
 
 /** Enough for a semester; a longer list stops being a list and becomes a form. */
 export const MAX_COURSES = 12;
@@ -415,4 +415,21 @@ function componentForCode(book: CourseBook, code: string): CourseComponent | nul
     (entry) => normaliseCourseCode(entry.code).toUpperCase() === wanted,
   );
   return match?.component ?? null;
+}
+
+/** A typed label belongs to one task. Adding it must never make it the default for other tasks. */
+export type CourseChoice = string | null | undefined | { code: string };
+
+export function correctTaskCourse(book: CourseBook, taskId: string, choice: CourseChoice): CourseBook | null {
+  if (choice === undefined) return clearTaskCourse(book, taskId);
+  if (choice === null || typeof choice === "string") {
+    return assignTaskCourse(book, taskId, choice);
+  }
+  const code = normaliseCourseCode(choice.code);
+  const existing = book.courses.find((course) => !course.component && normaliseCourseCode(course.code).toUpperCase() === code.toUpperCase());
+  if (existing) return assignTaskCourse(book, taskId, existing.id);
+  const added = addCourse(book, code, null);
+  if (added === book) return null;
+  const next = book.courses.length ? added : setDefaultCourse(added, null);
+  return assignTaskCourse(next, taskId, next.courses[next.courses.length - 1].id);
 }

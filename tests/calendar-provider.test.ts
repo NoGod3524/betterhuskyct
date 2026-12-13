@@ -502,6 +502,7 @@ test("a sync payload the helper posts is applied straight away, with no banner t
   assert.equal(app.calendar.isImported, true);
   assert.equal(app.calendar.tasks[0]?.title, "Section 4.1 Homework");
   assert.ok(app.calendar.notice?.includes("Delivered from the helper"));
+  assert.doesNotMatch(app.calendar.notice ?? "", /calendar|HuskyCT to-do/i);
   await app.unmount();
 });
 
