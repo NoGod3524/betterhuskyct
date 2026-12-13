@@ -16,12 +16,20 @@ function load(origin = "https://betterhuskyct.vercel.app") {
     addEventListener: (kind: string, handler: (event: Record<string, unknown>) => void) => { handlers.set(kind, [...handlers.get(kind) ?? [], handler]); },
     postMessage: (message: Record<string, unknown>, target: string) => { assert.equal(target, origin); posted.push(message); },
   };
-  const chrome = { runtime: {
+  const chrome = { runtime: { id: "test-extension",
     sendMessage: async (message: Record<string, unknown>) => { sent.push(message); return responses.get(String(message.kind)) ?? { ok: true, snapshot: null }; },
     onMessage: { addListener: (handler: (value: unknown) => void) => runtimeListeners.push(handler) },
   } };
-  vm.runInNewContext(source, { window, chrome, document: { visibilityState: "visible", addEventListener() {} } });
+  vm.runInNewContext(source, { window, chrome, Blob, atob, document: { visibilityState: "visible", addEventListener() {} } });
   return { sent, posted, responses,
+    chunk: (data: string) => {
+      let accepted = false;
+      for (const handler of runtimeListeners) Reflect.apply(handler, null, [
+        { protocol: PROTOCOL, target: "relay", kind: "material-chunk", requestId: "r", data },
+        { id: "test-extension" }, () => { accepted = true; },
+      ]);
+      return accepted;
+    },
     page: (data: unknown, from = origin, currentWindow = true) => handlers.get("message")?.forEach(handler => handler({ source: currentWindow ? window : {}, origin: from, data })),
     broadcast: (message: unknown) => runtimeListeners.forEach(handler => handler(message)),
   };
@@ -107,4 +115,34 @@ test("completion availability is retried when it arrives during an older in-flig
   release({ ok: true, snapshot: null });
   await settle();
   assert.equal(relay.posted.find(message => message.kind === "offer")?.leaseId, "new-lease");
+});
+
+test("the app relay forwards one material key and preserves the request id", async () => {
+  const relay = load();
+  const key = "https://lms.uconn.edu/bbcswebdav/file";
+  const request = { protocol: PROTOCOL, target: "relay", kind: "material", requestId: "r", key };
+  relay.page(request, undefined, false);
+  relay.page(request);
+  await settle();
+  assert.equal(relay.sent.filter((item) => item.kind === "material" && item.key === key).length, 1);
+  assert.ok(relay.posted.some((item) => item.kind === "response" && item.requestId === "r"));
+});
+
+test("the relay joins only an active download and discards incomplete data", async () => {
+  const relay = load();
+  const key = "https://lms.uconn.edu/bbcswebdav/chunked";
+  const request = { protocol: PROTOCOL, target: "relay", kind: "material", requestId: "r", key };
+  assert.equal(relay.chunk(btoa("first")), false);
+  relay.responses.set("material", { ok: true, file: { key, data: btoa("last"), type: "application/pdf", size: 9 } });
+  relay.page(request);
+  assert.ok(relay.chunk(btoa("first")));
+  await settle();
+  const reply = relay.posted.at(-1)!.response as { file: { blob: Blob } };
+  assert.equal(await reply.file.blob.text(), "firstlast");
+  assert.equal(relay.chunk(btoa("late")), false);
+  relay.responses.set("material", { ok: true, file: { key, data: btoa("last"), type: "application/pdf", size: 12 } });
+  relay.page(request);
+  assert.ok(relay.chunk(btoa("first")));
+  await settle();
+  assert.equal((relay.posted.at(-1)!.response as { ok: boolean }).ok, false);
 });

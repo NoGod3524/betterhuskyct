@@ -454,6 +454,30 @@ test("separate browser connections cannot finalize or prune a newer course deliv
   } finally { Reflect.deleteProperty(globalThis, "indexedDB"); }
 });
 
+test("background syllabi commit with the directory and an older delivery cannot overwrite a newer file", async () => {
+  Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: new IDBFactory() });
+  try {
+    const store = await openMaterialsStore();
+    const browser = new Window({ url: "https://betterhuskyct.vercel.app" });
+    windows.push(browser);
+    Object.defineProperty(globalThis, "window", { configurable: true, value: browser });
+    const directory = index([FILE_URL]);
+    const file = (text: string) => ({ key: FILE_URL, name: "Syllabus.pdf", type: "application/pdf", size: text.length, blob: new Blob([text]), savedAt: directory.updatedAt });
+    const history = { version: 1 as const, entries: [], baselines: [] };
+    await store.receiveBackground!(directory, history, undefined, [file("first")]);
+    assert.equal(await (await store.getFile(FILE_URL))?.blob.text(), "first");
+    await store.receiveBackground!({ ...directory, updatedAt: "2026-09-28T12:00:00Z" }, history, undefined, [file("newer")]);
+    await store.receiveBackground!(directory, history, undefined, [file("older")]);
+    assert.equal(await (await store.getFile(FILE_URL))?.blob.text(), "newer");
+    await store.putIndex(index([OTHER_URL]));
+    await assert.rejects(store.putFile(file("late"), true));
+    assert.equal(await (await store.getFile(FILE_URL))?.blob.text(), "newer");
+  } finally {
+    Reflect.deleteProperty(globalThis, "window");
+    Reflect.deleteProperty(globalThis, "indexedDB");
+  }
+});
+
 test("a file write aborted after request success is reported as failed to the helper", async (t) => {
   Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: new IDBFactory() });
   try {

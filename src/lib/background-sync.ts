@@ -4,7 +4,8 @@ import { isCalendarTask } from "./calendar-task.ts";
 import { isAnnouncement } from "./announcements.ts";
 import { parseSyncPayloadValue, type SyncPayload } from "./sync.ts";
 import { parseGradesSnapshot, type GradesSnapshot } from "./grades.ts";
-import { parseMaterialsIndex, type MaterialsIndex } from "./materials.ts";
+import { syllabusRefs, unpackMaterial, SYLLABUS_BYTES } from "./material-download.ts";
+import { parseMaterialsIndex, type MaterialsIndex, type StoredFile } from "./materials.ts";
 import { parseReadReport, type ReadReport } from "./sync-status.ts";
 import { MAX_CHANGES, parseChanges, type ChangesStore } from "./changes.ts";
 
@@ -13,9 +14,10 @@ export const BACKGROUND_CHANGED = "huskypilot:background-imported";
 export const BACKGROUND_MAX_BYTES = 8 * 1024 * 1024;
 export const BACKGROUND_OFFER_MAX_BYTES = 16 * 1024 * 1024;
 export type BackgroundSnapshot = { version: 1; revision: string; at: string; tasks: SyncPayload; grades: GradesSnapshot | null; materials: MaterialsIndex | null; status: ReadReport };
-export type BackgroundOffer = { leaseId: string; snapshot: BackgroundSnapshot; changes: ChangesStore };
+export type BackgroundOffer = { syllabi?: StoredFile[]; leaseId: string; snapshot: BackgroundSnapshot; changes: ChangesStore };
 export type BackgroundStatus = {
   ok: true;
+  materialDownload?: boolean;
   settings: { enabled: boolean; notifications: boolean; deadlineHours?: ReminderHours; locale: "en" | "zh-CN" | null; kinds: Record<string, boolean> };
   lastAttempt: string | null; lastSuccess: string | null; needsLogin: boolean;
   lastError: string | null; running: boolean; pending: number; cachedAt: string | null;
@@ -63,7 +65,20 @@ export function parseBackgroundOffer(value: unknown): BackgroundOffer | null {
     const changes = parseChanges(JSON.stringify(value.changes));
     if ((!grades && historyForSource(changes, "grades").entries.length > 0)
       || (!materials && historyForSource(changes, "materials").entries.length > 0)) return null;
-    return { leaseId: value.leaseId, snapshot: { version: 1, revision: raw.revision, at: raw.at, tasks, grades, materials, status }, changes };
+    const syllabi: StoredFile[] = [];
+    if (value.syllabi !== undefined) {
+      if (!Array.isArray(value.syllabi)) return null;
+      const allowed = new Map(syllabusRefs(materials).map(ref => [ref.key, ref]));
+      for (const item of value.syllabi) {
+        const ref = isRecord(item) && typeof item.key === "string" ? allowed.get(item.key) : undefined;
+        if (!ref) return null;
+        const file = unpackMaterial(item, ref, SYLLABUS_BYTES);
+        if (!file) return null;
+        syllabi.push(file);
+        allowed.delete(ref.key);
+      }
+    }
+    return { ...(syllabi.length ? { syllabi } : {}), leaseId: value.leaseId, snapshot: { version: 1, revision: raw.revision, at: raw.at, tasks, grades, materials, status }, changes };
   } catch { return null; }
 }
 
@@ -94,21 +109,28 @@ export function parseBackgroundStatus(value: unknown): BackgroundStatus | null {
 export const NO_ANSWER_MS = 1500;
 
 /** The app never reaches chrome.* or requests notification permission itself. */
-export function requestBackground(kind: "status" | "settings" | "run-now" | "open-settings", settings?: Record<string, unknown>, timeoutMs = 5000): Promise<unknown> {
+export function requestBackground(kind: "status" | "settings" | "run-now" | "open-settings" | "material", settings?: Record<string, unknown>, timeoutMs = 5000, signal?: AbortSignal): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const requestId = crypto.randomUUID();
     const listen = (event: MessageEvent) => {
       const data = event.data;
       if (event.source !== window || event.origin !== window.location.origin || data?.protocol !== BACKGROUND_PROTOCOL || data.target !== "app" || data.kind !== "response" || data.requestId !== requestId) return;
-      window.removeEventListener("message", listen);
-      clearTimeout(timer);
+      cleanup();
       resolve(data.response);
     };
-    const timer = setTimeout(() => {
+    const cleanup = () => {
       window.removeEventListener("message", listen);
+      signal?.removeEventListener("abort", cancel);
+      clearTimeout(timer);
+    };
+    const cancel = () => {
+      cleanup();
       reject(new Error("Background helper unavailable"));
-    }, timeoutMs);
+    };
+    const timer = setTimeout(cancel, timeoutMs);
+    if (signal?.aborted) return cancel();
+    signal?.addEventListener("abort", cancel);
     window.addEventListener("message", listen);
-    window.postMessage({ protocol: BACKGROUND_PROTOCOL, target: "relay", kind, requestId, ...(settings ? { settings } : {}) }, window.location.origin);
+    window.postMessage({ protocol: BACKGROUND_PROTOCOL, target: "relay", kind, requestId, ...(kind === "material" ? { key: settings?.key } : settings ? { settings } : {}) }, window.location.origin);
   });
 }

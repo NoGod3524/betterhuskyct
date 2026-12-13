@@ -7,6 +7,7 @@ import { BACKGROUND_CHANGED, BACKGROUND_PROTOCOL, parseBackgroundOffer } from "@
 import { openGradesStore } from "@/lib/grades-store";
 import { openMaterialsStore } from "@/lib/materials-store";
 import type { GradesStore } from "@/lib/grades";
+import { syllabusRefs } from "@/lib/material-download";
 import type { MaterialsStore } from "@/lib/materials";
 
 /** An offer is acknowledged only after all of its successful sources have been saved. */
@@ -36,14 +37,21 @@ export function BackgroundDeliveries({ openGrades = openGradesStore, openMateria
           await store.receiveBackground(snapshot.grades, changes, snapshot.status);
           window.dispatchEvent(new window.CustomEvent(DELIVERY_EVENT, { detail: { kind: "grades", state: { phase: "done", courses: snapshot.grades.courses.length, items: snapshot.grades.courses.reduce((total, course) => total + course.items.length, 0) } } }));
         }
+        let savedSyllabi: string[] = [];
         if (snapshot.materials) {
           const store = await openMaterials();
           if (!store.receiveBackground) throw new Error("Background materials cannot be saved");
-          await store.receiveBackground(snapshot.materials, changes, snapshot.status);
-          window.dispatchEvent(new window.CustomEvent(DELIVERY_EVENT, { detail: { kind: "materials", state: { phase: "done", expected: 0, stored: 0, failed: 0 } } }));
+          // Preserve savedAt on retries. It is part of the AI reader's file signature.
+          const candidates = syllabusRefs(snapshot.materials);
+          const known = new Set(candidates.length ? await store.keys() : []);
+          const incoming = offer.syllabi?.filter(file => !known.has(file.key));
+          await store.receiveBackground(snapshot.materials, changes, snapshot.status, incoming);
+          const stored = incoming?.length ? new Set(await store.keys()) : known;
+          savedSyllabi = candidates.map(ref => ref.key).filter(key => stored.has(key));
+          window.dispatchEvent(new window.CustomEvent(DELIVERY_EVENT, { detail: { kind: "materials", state: { phase: "done", expected: offer.syllabi?.length ?? 0, stored: incoming?.length ?? 0, failed: 0 } } }));
         }
         if (active) {
-          post({ kind: "ack", leaseId: offer.leaseId, revision: snapshot.revision });
+          post({ kind: "ack", leaseId: offer.leaseId, revision: snapshot.revision, savedSyllabi });
           window.dispatchEvent(new window.Event(BACKGROUND_CHANGED));
         }
       } catch {

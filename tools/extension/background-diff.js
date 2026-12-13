@@ -49,8 +49,10 @@ export function mergeBackgroundSnapshot(previous, incoming) {
       for (const course of courses) {
         const old = previous?.materials?.courses.find((entry) => entry.id === course.id);
         if (old && fresh.includes(course)) {
+          const currentKeys = new Set(course.files.map(file => file.key));
           courses[courses.indexOf(course)] = { ...course,
-            files: union(old.files, course.files, (file) => file.key),
+            // A replacement syllabus must precede a retained copy with a different key.
+            files: [...course.files, ...old.files.filter(file => !currentKeys.has(file.key))],
             links: union(old.links, course.links, (link) => JSON.stringify([link.path, link.url, link.kind])),
             tools: union(old.tools, course.tools, (tool) => JSON.stringify([tool.path, tool.title, tool.url])),
           };

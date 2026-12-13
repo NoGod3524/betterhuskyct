@@ -23,13 +23,18 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { SyllabusSummaryCard, SyllabusSummaryHint } from "@/components/syllabus-summary";
 import { useChanges } from "@/components/use-changes";
 import { useSeenFilesRaw, useViewedFiles } from "@/components/use-seen";
-import { t } from "@/lib/i18n";
+import { t, type TranslationKey } from "@/lib/i18n";
+import { requestBackground } from "@/lib/background-sync";
+import { isRecord } from "@/lib/is-record";
+import { remoteMaterial, unpackMaterial } from "@/lib/material-download";
 import {
   canViewInTab,
+  MAX_FILE_BYTES,
   folderTree,
   foldersIn,
   formatBytes,
   huskyctCourseUrl,
+  type MaterialFileRef,
   type MaterialsIndex,
   type MaterialsStore,
   type ReceiveState,
@@ -217,6 +222,44 @@ export function MaterialsSection({
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
 
+  const [canFetch, setCanFetch] = useState(false);
+  const [downloading, setDownloading] = useState<string | null>(null);
+  const [problem, setProblem] = useState<{ key: string; message: TranslationKey } | null>(null);
+
+  useEffect(() => {
+    if (!store || demo) return;
+    const controller = new AbortController();
+    void requestBackground("status", undefined, 5000, controller.signal).then((response) => {
+      if (!controller.signal.aborted && isRecord(response) && response.ok === true && response.materialDownload === true) setCanFetch(true);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [store, demo]);
+
+  async function downloadFile(ref: MaterialFileRef) {
+    if (!store || downloading) return;
+    setDownloading(ref.key);
+    setProblem(null);
+    const fail = (message: TranslationKey) => setProblem({ key: ref.key, message });
+    try {
+      const response = await requestBackground("material", { key: ref.key }, 195_000);
+      if (!isRecord(response) || response.ok !== true) {
+        const reason = isRecord(response) ? response.reason : null;
+        return fail(reason === "signedout" ? "background.needsLogin" : reason === "too-large" ? "materials.tooLarge"
+          : reason === "unlisted" ? "materials.refresh" : "materials.fetchFailed");
+      }
+      const file = unpackMaterial(response.file, ref, MAX_FILE_BYTES);
+      if (!file) return fail("materials.fetchFailed");
+      try { await store.putFile(file, true); }
+      catch { return fail("materials.storeFailed"); }
+      setFiles((current) => new Map(current).set(file.key, file));
+      window.dispatchEvent(new window.CustomEvent(DELIVERY_EVENT, {
+        detail: { kind: "materials", state: { phase: "done", expected: 1, stored: 1, failed: 0 } },
+      }));
+      openFile(file, true);
+    } catch { fail("materials.fetchFailed"); }
+    finally { setDownloading(null); }
+  }
+
   async function clearAll() {
     if (!store || !window.confirm(t(locale, "materials.clearConfirm"))) return;
     await store.clear();
@@ -389,12 +432,19 @@ export function MaterialsSection({
                         renderFile={(ref) => {
                           const file = files.get(ref.key);
                           const read = fileState(course, ref.key);
+                          const available = !file && !demo && canFetch && remoteMaterial(ref.key);
                           return (
                             <li key={ref.key} ref={(node) => { if (node) recordView(read.id, read.changeId); }}
                               className="-mx-2 flex flex-wrap items-center justify-between gap-2 rounded-md px-2 py-1.5 transition hover:bg-[var(--subtle)]">
                               <span className="flex min-w-0 items-center gap-2.5 text-sm">
                                 <FileIcon name={file?.name ?? ref.title} />
-                                <span className="truncate">{file?.name ?? ref.title}</span>
+                                {available ? (
+                                  <button type="button" disabled={!!downloading} onClick={() => void downloadFile(ref)}
+                                    aria-label={t(locale, "materials.getFile", { name: ref.title })}
+                                    className="truncate text-left font-medium text-[var(--link)] hover:underline disabled:opacity-60">
+                                    {ref.title}
+                                  </button>
+                                ) : <span className="truncate">{file?.name ?? ref.title}</span>}
                                 {!demo && read.fresh ? <span className="shrink-0 rounded bg-[var(--warning-soft)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--warning)]">{t(locale, "seen.new")}</span> : null}
                                 {file ? <span className="shrink-0 text-xs tabular-nums text-[var(--muted)]">{formatBytes(file.size)}</span> : null}
                               </span>
@@ -405,8 +455,21 @@ export function MaterialsSection({
                                     <Download size={14} aria-hidden />
                                   </SmallButton>
                                 </span>
+                              ) : available ? (
+                                <button type="button" disabled={!!downloading} onClick={() => void downloadFile(ref)}
+                                  className="tap-link shrink-0 text-xs font-medium text-[var(--link)] disabled:opacity-60">
+                                  {t(locale, downloading === ref.key ? "materials.fetching" : "materials.download")}
+                                </button>
                               ) : (
                                 <span className="text-xs text-[var(--muted)]">{t(locale, "materials.missing")}</span>
+                              )}
+                              {available && problem?.key === ref.key && (
+                                <p role="alert" className="w-full text-xs text-[var(--danger)]">
+                                  {t(locale, problem.message)}{" "}
+                                  {problem.message === "background.needsLogin" ? (
+                                    <a href="https://lms.uconn.edu/" target="_blank" rel="noopener noreferrer" className="underline">{t(locale, "background.signIn")}</a>
+                                  ) : <button type="button" className="underline" onClick={openSyncCenter}>{t(locale, "synccenter.never")}</button>}
+                                </p>
                               )}
                             </li>
                           );

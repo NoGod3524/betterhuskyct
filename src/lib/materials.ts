@@ -54,7 +54,7 @@ const MAX_COURSES = 60;
 const MAX_ITEMS_PER_COURSE = 3000;
 const MAX_TEXT = 400;
 const MAX_PATH_DEPTH = 12;
-const MAX_FILE_BYTES = 512 * 1024 * 1024;
+export const MAX_FILE_BYTES = 512 * 1024 * 1024;
 
 export type MaterialFileRef = {
   /** HuskyCT's address for the file (or `folder:` + its path, when imported). */
@@ -255,7 +255,7 @@ export type MaterialsStore = {
   keys(): Promise<string[]>;
   files(): Promise<StoredFile[]>;
   getFile(key: string): Promise<StoredFile | null>;
-  putFile(file: StoredFile): Promise<void>;
+  putFile(file: StoredFile, requireListed?: boolean): Promise<void>;
   deleteFile(key: string): Promise<void>;
   /** Remove unlisted blobs against a single consistent directory snapshot. */
   prune?(): Promise<number>;
@@ -265,7 +265,7 @@ export type MaterialsStore = {
   mergeIndex?(index: MaterialsIndex, replace?: boolean, deliveryId?: string): Promise<void>;
   /** Retry file notices committed with the index but not yet delivered to the change log. */
   flushChanges?(): Promise<void>;
-  receiveBackground?(index: MaterialsIndex, history: ChangesStore, report?: ReadReport): Promise<void>;
+  receiveBackground?(index: MaterialsIndex, history: ChangesStore, report?: ReadReport, syllabi?: StoredFile[]): Promise<void>;
   clear(): Promise<void>;
 };
 

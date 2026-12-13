@@ -34,7 +34,7 @@ function event() {
   const listeners: Array<(...args: unknown[]) => void> = [];
   return { addListener: (run: (...args: unknown[]) => void) => listeners.push(run), fire: (...args: unknown[]) => listeners.forEach((run) => run(...args)) };
 }
-function fixture() {
+function fixture(fetcher?: typeof fetch) {
   const data: Record<string, unknown> = {}, alarms = new Map(), notices: Array<{ id: string; options: { title: string; message: string } }> = [];
   const opened: Array<{ url: string }> = [], broadcasts: unknown[] = [], queries: unknown[] = [];
   let at = +NOW, sequence = 0, reads = 0, document = false, permission = false;
@@ -54,7 +54,7 @@ function fixture() {
     tabs: { create: async (value: { url: string }) => { opened.push(value); }, query: async (value: unknown) => { queries.push(value); return [{ id: 1 }]; },
       sendMessage: async (...values: unknown[]) => { broadcasts.push(values); }, onUpdated: event(), onRemoved: event() },
   };
-  const manager = createBackgroundSync(api, { now: () => new Date(at), uuid: () => "id-" + ++sequence, timeoutMs: 1000, language: "en" });
+  const manager = createBackgroundSync(api, { fetcher, now: () => new Date(at), uuid: () => "id-" + ++sequence, timeoutMs: 1000, language: "en" });
   return { api, manager, data, alarms, notices, opened, broadcasts, queries, reads: () => reads,
     state: () => JSON.parse(JSON.stringify(data[BACKGROUND_KEY])), response: (next: () => unknown) => { response = next; },
     time: (value: number) => { at = value; }, permission: (value: boolean) => { permission = value; } };
@@ -240,6 +240,30 @@ test("installation schedules an unset background check in one minute and worker 
     restarted.install(); await restarted.handle(message("status"), popup);
     assert.equal(f.alarms.get(BACKGROUND_ALARM).when, +NOW + 60_000, "a worker wake postponed the first check");
   }
+});
+
+test("large single downloads use bounded chunks addressed to the requesting document", async () => {
+  const size = 2 * 1024 * 1024 + 17;
+  const f = fixture(async () => new Response(new Uint8Array(size)));
+  const data = snapshot();
+  data.materials.courses[0].files.push(lecture);
+  f.response(() => ({ ok: true, snapshot: data }));
+  await f.manager.run();
+  let received = 0;
+  const manager = createBackgroundSync({ ...f.api, tabs: { ...f.api.tabs,
+    sendMessage: async (id: number, chunk: { data: string; requestId: string }, target: { documentId: string }) => {
+      assert.equal(id, 9);
+      assert.equal(target.documentId, "document");
+      assert.equal(chunk.requestId, "one");
+      assert.ok(chunk.data.length <= 1024 * 1024);
+      received += atob(chunk.data).length;
+      return { ok: true };
+    },
+  } }, { fetcher: async () => new Response(new Uint8Array(size)) });
+  const reply = await manager.handle(message("material", { key: lecture.key, requestId: "one" }), { ...sender(9), documentId: "document" });
+  assert.equal(reply.ok, true);
+  assert.ok(received > 0);
+  assert.equal(received + atob(reply.file.data).length, size);
 });
 
 test("the first installed alarm reads once without enabling notifications, then retains the six-hour schedule", async () => {
@@ -477,4 +501,79 @@ test("retained and failed task reads preserve per-record freshness without inven
   incoming.status.dueDates = false; incoming.status.todo = false;
   const failed = diffBackgroundSnapshot(old, incoming, empty(), NOW);
   assert.deepEqual(failed.snapshot.tasks.feeds[0].events, [saved]);
+});
+
+const remote = (id: string, title: string) => ({ key: "https://lms.uconn.edu/bbcswebdav/" + id, title, path: [] });
+const lecture = remote("lecture", "Lecture.pdf");
+const syllabus = remote("outline", "Course syllabus.pdf");
+
+test("only a listed file can be fetched on demand and a 401 pauses subsequent reads", async () => {
+  const reads: string[] = [];
+  const f = fixture(async (url) => {
+    reads.push(String(url));
+    return reads.length === 1 ? new Response("pdf", { headers: { "content-type": "application/pdf" } }) : new Response(null, { status: 401 });
+  });
+  const data = snapshot();
+  data.materials.courses[0].files.push(lecture);
+  f.response(() => ({ ok: true, snapshot: data }));
+  await f.manager.run();
+  const get = (key: string) => message("material", { key });
+  assert.equal((await f.manager.handle(get(lecture.key), popup)).ok, false);
+  assert.equal((await f.manager.handle(get(lecture.key + "x"), sender())).ok, false);
+  assert.equal((await f.manager.handle(get("folder:old.pdf"), sender())).ok, false);
+  assert.deepEqual(reads, []);
+  const result = await f.manager.handle(get(lecture.key), sender());
+  assert.equal(result.ok, true);
+  assert.equal(result.file.data, btoa("pdf"));
+  assert.deepEqual(reads, [lecture.key]);
+  assert.equal((await f.manager.handle(get(lecture.key), sender())).reason, "signedout");
+  assert.equal(f.state().needsLogin, true);
+  assert.equal(f.alarms.has(BACKGROUND_ALARM), false);
+  await f.manager.run("alarm");
+  assert.equal(f.reads(), 1);
+});
+
+test("small syllabi travel with the lease without downloading other materials or bloating the snapshot", async () => {
+  const reads: string[] = [];
+  const f = fixture(async (url) => {
+    reads.push(String(url));
+    return new Response("outline bytes", { headers: { "content-type": "application/pdf" } });
+  });
+  const data = snapshot();
+  data.materials.courses[0].files.push(lecture, remote("sample", "Sample syllabus.pdf"), syllabus);
+  f.response(() => ({ ok: true, snapshot: data }));
+  await f.manager.run("alarm");
+  assert.deepEqual(reads, [syllabus.key]);
+  const offer = await f.manager.handle(message("claim"), sender());
+  assert.equal(offer.syllabi[0].data, btoa("outline bytes"));
+  assert.ok(!JSON.stringify(offer.snapshot).includes(btoa("outline bytes")));
+  assert.deepEqual((await f.manager.handle(message("claim"), sender())).syllabi, offer.syllabi);
+  await f.manager.handle(message("ack", { leaseId: offer.leaseId, revision: offer.snapshot.revision, savedSyllabi: [syllabus.key] }), sender());
+  assert.ok(!JSON.stringify(f.data).includes(btoa("outline bytes")));
+  data.revision = "two";
+  await f.manager.run("alarm");
+  assert.deepEqual(reads, [syllabus.key]);
+  const replacement = remote("replacement", "Syllabus.pdf");
+  data.revision = "three";
+  data.materials.courses[0].files = [replacement];
+  await f.manager.run("alarm");
+  assert.deepEqual(reads, [syllabus.key, replacement.key]);
+  const newer = await f.manager.handle(message("claim"), sender());
+  assert.equal(newer.snapshot.materials.courses[0].files[0].key, replacement.key);
+  assert.equal(newer.syllabi[0].key, replacement.key);
+});
+
+test("oversized and HTML responses never become cached syllabi or prevent metadata delivery", async () => {
+  for (const headers of [new Headers({ "content-length": "5242881" }), new Headers({ "content-type": "text/html" })]) {
+    let reads = 0;
+    const f = fixture(async () => { reads++; return new Response("not a syllabus", { headers }); });
+    const data = snapshot();
+    data.materials.courses[0].files.push(syllabus);
+    f.response(() => ({ ok: true, snapshot: data }));
+    assert.ok((await f.manager.run()).ok);
+    assert.equal(reads, 1);
+    const offer = await f.manager.handle(message("claim"), sender());
+    assert.equal(offer.snapshot.revision, "one");
+    assert.equal(offer.syllabi?.length ?? 0, 0);
+  }
 });
