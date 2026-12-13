@@ -34,9 +34,10 @@ const inDays = (days: number, hour = 20) => {
   return d.toISOString();
 };
 
-type Event = { id: string; title: string; course: string | null; start: string };
-const event = ({ id, title, course, start }: Event) => ({
+type Event = { id: string; title: string; course: string | null; start: string; sourceCourseId?: string };
+const event = ({ id, title, course, start, sourceCourseId }: Event) => ({
   id: `${id}:${start}`,
+  sourceCourseId,
   title,
   course,
   start,
@@ -129,6 +130,28 @@ async function settle(ms = 30) {
 
 /** The part of the page before "Done (n)", which is where the open work is. */
 const openPart = (text: string) => text.split(t("en", "todo.done", { count: 2 }))[0];
+
+test("the card opens its own section and withdraws ambiguous links when grades arrive", async () => {
+  const view = await mountTodo({ extra: [
+    { id: "lab", title: "Lab notes", course: "math  1070q", start: inDays(1), sourceCourseId: "_42_1" },
+  ] });
+  const link = (title: string) => view.checkbox(title)?.closest("article")?.querySelector("a");
+  try {
+    const lab = "https://lms.uconn.edu/ultra/courses/_42_1/outline";
+    assert.equal(link("Lab notes")?.getAttribute("href"), lab);
+    assert.equal(link("Lab notes")?.getAttribute("target"), "_blank");
+    assert.equal(link("Lab notes")?.getAttribute("rel"), "noopener noreferrer");
+    assert.equal(link("Lab notes")?.closest("label"), null);
+    assert.equal(link("Section 4.3 Homework")?.getAttribute("href"), lab);
+    assert.equal(link("Essay draft"), null);
+
+    await act(async () => { await (await openGradesStore()).put(GRADES); });
+    assert.equal(link("Lab notes")?.getAttribute("href"), lab);
+    assert.equal(link("Section 4.3 Homework"), null);
+  } finally {
+    await view.unmount();
+  }
+});
 
 test("work HuskyCT says is handed in or graded is done, and the rest is still to do", async () => {
   const view = await mountTodo({ grades: GRADES });

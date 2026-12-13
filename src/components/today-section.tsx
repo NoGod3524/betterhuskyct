@@ -11,6 +11,7 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { openSyncCenter } from "@/components/sync-center";
 import { TaskCard } from "@/components/task-card";
 import { dueLabel } from "@/components/todo-section";
+import { useCourseSources } from "@/components/use-course-list";
 import { t, type TranslationKey } from "@/lib/i18n";
 import { buildTodo, type TodoSectionKey } from "@/lib/todo";
 
@@ -47,6 +48,7 @@ function FirstRun() {
  * end of the week, in one column. Everything else is a press away on To-do and Courses.
  */
 export function TodaySection() {
+  const { outlineFor } = useCourseSources();
   const { now, locale, calendarReady, formattedToday, tasks, doneIds, doneLabelFor, toggleTaskCompletion, hasSavedImport } = useCalendar();
   const todo = useMemo(() => buildTodo(tasks, doneIds, now), [tasks, doneIds, now]);
   const dueCount = DUE.reduce((sum, { key }) => sum + todo.open[key].length, 0);
@@ -101,6 +103,7 @@ export function TodaySection() {
                       <TaskCard
                         key={task.id}
                         task={task}
+                        outlineFor={outlineFor}
                         group="week"
                         now={now}
                         completed={false}

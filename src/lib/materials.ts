@@ -515,6 +515,6 @@ export function formatBytes(bytes: number): string {
 }
 
 /** HuskyCT's page for a course, when its id is HuskyCT's. */
-export function huskyctCourseUrl(course: MaterialsCourse): string | null {
-  return /^_\d+_\d+$/.test(course.id) ? `https://lms.uconn.edu/ultra/courses/${course.id}/outline` : null;
+export function huskyctCourseUrl(course: Pick<MaterialsCourse, "id">): string | null {
+  return typeof course.id === "string" && /^_\d+_\d+$/.test(course.id) ? `https://lms.uconn.edu/ultra/courses/${course.id}/outline` : null;
 }

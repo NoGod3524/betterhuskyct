@@ -7,10 +7,11 @@ import { ArrowLeft } from "lucide-react";
 import { AnnouncementsSection } from "@/components/announcements-section";
 import { useCalendar } from "@/components/calendar-provider";
 import { ChangesSection } from "@/components/changes-section";
+import { CourseOutlineLink } from "@/components/course-outline-link";
 import { GradesSection } from "@/components/grades-section";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { MaterialsSection } from "@/components/materials-section";
-import { TodoSection } from "@/components/todo-section";
+import { TodoList } from "@/components/todo-section";
 import { useCourseList, type CourseSummary } from "@/components/use-course-list";
 import { COURSE_TABS, courseSlug, isCourseTab, type CourseTab } from "@/lib/course-key";
 import { t, type TranslationKey } from "@/lib/i18n";
@@ -35,7 +36,7 @@ function badgeFor(tab: CourseTab, course: CourseSummary): number {
  */
 export function CoursePage({ slug, summariesEnabled }: { slug: string; summariesEnabled: boolean }) {
   const { locale } = useCalendar();
-  const { ready, courses } = useCourseList();
+  const { ready, courses, outlineFor } = useCourseList();
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -72,10 +73,13 @@ export function CoursePage({ slug, summariesEnabled }: { slug: string; summaries
   return (
     <div className="mt-6">
       {back}
-      <h1 className="font-display mt-2 flex items-center gap-2.5 text-2xl font-semibold">
-        <span className="size-3 shrink-0 rounded-full bg-[var(--blue)]" style={course.color ? { backgroundColor: course.color } : undefined} aria-hidden />
-        {course.key}
-      </h1>
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h1 className="font-display flex min-w-0 items-center gap-2.5 break-words text-2xl font-semibold">
+          <span className="size-3 shrink-0 rounded-full bg-[var(--blue)]" style={course.color ? { backgroundColor: course.color } : undefined} aria-hidden />
+          {course.key}
+        </h1>
+        <CourseOutlineLink href={outlineFor(course.key)} locale={locale} />
+      </div>
 
       <div role="tablist" aria-label={course.key} className="-mx-1 mt-4 overflow-x-auto px-1 [scrollbar-width:none]">
         <div className="flex w-max gap-1 rounded-lg bg-[var(--subtle)] p-0.5 text-sm font-medium">
@@ -105,7 +109,7 @@ export function CoursePage({ slug, summariesEnabled }: { slug: string; summaries
         {tab === "activity" ? (
           <ChangesSection course={course.key} />
         ) : tab === "tasks" ? (
-          <TodoSection course={course.key} />
+          <TodoList course={course.key} outlineFor={outlineFor} />
         ) : tab === "announcements" ? (
           <AnnouncementsSection course={course.key} summariesEnabled={summariesEnabled} />
         ) : tab === "materials" ? (
