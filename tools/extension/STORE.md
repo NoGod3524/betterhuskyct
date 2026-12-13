@@ -25,7 +25,9 @@ Reads your HuskyCT deadlines, announcements, grades and files in your own browse
 >
 > HuskyCT shows these things on different pages, one course at a time. With the helper installed, press Check for updates on BetterHuskyCT and it reads your courses, to-do list and due dates, announcements, gradebook and course-file listings, using the session your browser already has, and hands them to BetterHuskyCT. Use the Materials page's manual sync or the helper's panel in HuskyCT to download file contents.
 >
-> Background checks start enabled on new installations, with the first check scheduled after about one minute, then about every six hours while your browser runs, even with both sites closed. Turn them off in the extension popup; an existing saved off setting is preserved on update. Course changes wait locally for your next visit. System notifications are separately optional and start off. If your HuskyCT session expires, checks pause and you are asked to sign in again. Background checks update file directories; file contents require manual sync.
+> Background checks start enabled on new installations, with the first check scheduled after about one minute, then about every six hours while your browser runs, even with both sites closed. Turn them off in the extension popup; an existing saved off setting is preserved on update. Course changes wait locally for your next visit. System notifications are separately optional and start off. If your HuskyCT session expires, checks pause and you are asked to sign in again. Background checks update file directories. File contents require manual sync.
+>
+> Optional deadline reminders start off. Choose 24 hours or 2 hours in Settings or in the extension popup. With the browser running, reminders work even when both sites are closed. Reopening the browser can catch upcoming work that is still due. The extension uses saved deadlines and local task decisions, including when network checks are paused.
 >
 > Private by design: it never asks for or stores your NetID, password or cookies; it talks only to lms.uconn.edu; it has no analytics or tracking; and what it reads stays in your browser. It is free, open source (MIT), and has no ads, sign-up or tracking; every release can be checked against the public code.
 >
@@ -38,6 +40,8 @@ Reads your HuskyCT deadlines, announcements, grades and files in your own browse
 > HuskyCT 把这些内容分散在不同页面、一门课一门课地看。装上助手后，在 BetterHuskyCT 点「检查更新」，它会用你浏览器里已有的登录状态读取课程、待办和截止日期、公告、成绩和课件列表，并交给 BetterHuskyCT。资料页的手动同步或 HuskyCT 上的助手面板可以下载文件内容。
 >
 > 新安装的后台检查默认开启，首次检查安排在约一分钟后，之后在浏览器运行时大约每六小时检查一次，即使两个站点都没打开。可以在扩展弹窗关闭；更新会保留原先已保存的关闭设置。课程变化先保存在本机，等下次打开网站时交给你。系统通知单独选择，默认关闭。HuskyCT 登录失效时会暂停检查，提示你重新登录。后台更新课件目录，文件内容仍需手动同步。
+>
+> 截止提醒默认关闭，可在设置或扩展弹窗里选择提前 24 小时或 2 小时提醒。浏览器运行时，关掉两个网站也能收到。重启浏览器只会补发尚未截止的提醒。即使暂停联网检查，扩展也可使用本机保存的截止时间和任务状态提醒。
 >
 > 隐私优先：不会索取或保存你的 NetID、密码和 cookie；只和 lms.uconn.edu 通信；没有统计和跟踪；读到的内容留在你的浏览器里。免费、开源（MIT），没有广告、不需注册、不追踪；每个发布版本都能对照公开代码核对。
 >
@@ -53,9 +57,9 @@ Reads your HuskyCT deadlines, announcements, grades and files in your own browse
 
 - `storage` and `unlimitedStorage`: keep what was read, including course files the student asks for, on the device. File contents can exceed the default storage quota.
 - `scripting`: run the bundled helper in the HuskyCT and BetterHuskyCT pages (it needs the page's own session to read HuskyCT).
-- `alarms`: schedule a first background check after about one minute, then about every six hours while the browser runs. Checks start enabled and can be turned off in the popup.
+- `alarms`: schedule a first background check after about one minute, then about every six hours while the browser runs. Checks start enabled and can be turned off in the popup. A separate local alarm tracks the next deadline when reminders are enabled.
 - `offscreen`: run the same bundled API reader in a document with DOM support while no HuskyCT page is open.
-- `notifications` (optional): show local course-update and sign-in reminders after the student enables them. Previews may contain course names and item titles. This is not a push service.
+- `notifications` (optional): show local course updates, sign-in notices and deadline reminders after the student enables them. Update previews may contain course names and titles. Deadline reminders use counts. The extension stores task identifiers, times, local task status, archived term and course IDs and reminder history on this device. No push server is used.
 - Host access to `https://lms.uconn.edu/*` and `https://huskyct.uconn.edu/*`: read HuskyCT. `https://betterhuskyct.vercel.app/*`: receive the result and start a sync from its Sync button.
 
 **Remote code:** none. All code is in the package.

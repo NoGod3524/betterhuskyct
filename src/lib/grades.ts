@@ -11,6 +11,7 @@
  * message is checked here — its origin, its shape, its sizes — before anything
  * is stored, and a message that does not fit is dropped whole.
  */
+import { isCounted } from "./task-status.ts";
 import { HUSKYCT_ORIGINS } from "@/lib/materials";
 import { isRecord } from "./is-record.ts";
 import type { ChangesStore } from "./changes.ts";
@@ -214,10 +215,7 @@ export type GradeSummary = {
 
 const round = (value: number, places: number) => Math.round(value * 10 ** places) / 10 ** places;
 
-/** A row that adds to the total: a score out of some points. `0/0` practice work does not. */
-export function isCounted(item: GradeItem): item is GradeItem & { earned: number; possible: number } {
-  return item.earned !== null && item.possible !== null && item.possible > 0;
-}
+export { isCounted };
 
 /**
  * The graded work so far. It is a sum of what HuskyCT shows, nothing more:

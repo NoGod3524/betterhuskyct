@@ -72,7 +72,15 @@ if (APP) {
   window.addEventListener("message", (event) => {
     const data = event.data;
     if (event.source !== window || event.origin !== window.location.origin || data?.protocol !== BACKGROUND || data.target !== "relay") return;
-    if (data.kind === "ready") { void claim(); return; }
+    if (data.kind === "ready") {
+      post({ kind: "request-reminders" });
+      void claim();
+      return;
+    }
+    if (data.kind === "reminder-state") {
+      send({ protocol: BACKGROUND, target: "worker", kind: "reminder-state", view: data.view });
+      return;
+    }
     if (data.kind === "ack") {
       if (!offered || data.leaseId !== offered.leaseId || data.revision !== offered.revision) return;
       void request({ kind: "ack", leaseId: data.leaseId, revision: data.revision }).then(response => {

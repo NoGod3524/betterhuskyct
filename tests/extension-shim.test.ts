@@ -125,6 +125,10 @@ test("the packaged background modules load with native imports and include the o
     writeFileSync(join(folder, "package.json"), '{"type":"module"}');
     const packaged = await import(pathToFileURL(join(folder, "background-sync.js")).href);
     assert.equal(typeof packaged.createBackgroundSync, "function");
+    const { reminderText } = await import(pathToFileURL(join(folder, "reminder-text.js")).href);
+    assert.match(reminderText["zh-CN"]["reminders.short"], /提前 2 小时/);
+    assert.match(reminderText.en["reminders.day"], /24 hours/);
+    assert.match(new TextDecoder().decode(files["popup.html"]), /id="deadlineHours"/);
     const background = readFileSync(join(folder, "background.js"), "utf8");
     const targets: unknown[] = [], closed: number[] = [];
     let state = {};

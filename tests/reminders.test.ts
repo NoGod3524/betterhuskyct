@@ -2,16 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { CalendarTask } from "../src/lib/calendar-types.ts";
-import {
-  DEFAULT_REMINDER_STATE,
-  REMINDER_STORAGE_KEY,
-  dueSoonTasks,
-  dueTimestamp,
-  reminderSignature,
-  restoreReminderState,
-  saveReminderState,
-  shouldNotify,
-} from "../src/lib/reminders.ts";
+import { dueSoonTasks, dueTimestamp, parseReminderView, planReminders, reminderView } from "../src/lib/reminders.ts";
+import { parseTerms } from "../src/lib/terms.ts";
 
 // September 8, 2026 at 10:00 local time.
 const NOW = new Date(2026, 8, 8, 10, 0, 0);
@@ -31,34 +23,6 @@ function makeTask(overrides: Partial<CalendarTask> & { id: string }): CalendarTa
     location: null,
     ...overrides,
   };
-}
-
-class MemoryStorage implements Storage {
-  private values = new Map<string, string>();
-
-  get length() {
-    return this.values.size;
-  }
-
-  clear() {
-    this.values.clear();
-  }
-
-  getItem(key: string) {
-    return this.values.get(key) ?? null;
-  }
-
-  key(index: number) {
-    return [...this.values.keys()][index] ?? null;
-  }
-
-  removeItem(key: string) {
-    this.values.delete(key);
-  }
-
-  setItem(key: string, value: string) {
-    this.values.set(key, value);
-  }
 }
 
 test("dueTimestamp uses the start time for timed tasks", () => {
@@ -131,83 +95,56 @@ test("dueSoonTasks treats an all-day task dated today as due today", () => {
   );
 });
 
-test("reminderSignature is independent of task order", () => {
-  const first = makeTask({ id: "a" });
-  const second = makeTask({ id: "b" });
-
-  assert.equal(reminderSignature([first, second]), reminderSignature([second, first]));
-  assert.notEqual(reminderSignature([first]), reminderSignature([first, second]));
+test("a reminder receipt belongs to one task and deadline, independently of its neighbors and lead time", () => {
+  const now = +NOW;
+  const a = { uid: "a", due: now + 1_800_000 }, b = { uid: "b", due: now + 3_600_000 };
+  const view = { rows: [a, b], archived: [] };
+  assert.deepEqual(planReminders(null, view, [], 24, now).ready, [a, b]);
+  assert.deepEqual(planReminders(null, view, [a], 2, now).ready, [b]);
+  assert.deepEqual(planReminders(null, view, [a, b], 24, now).ready, []);
+  const moved = { ...a, due: now + 3_000_000 };
+  assert.deepEqual(planReminders(null, { ...view, rows: [moved] }, [a], 2, now).ready, [moved]);
+  assert.deepEqual(planReminders(null, view, [a, moved, b], 2, now).ready, []);
+  assert.deepEqual(planReminders(null, view, [a], 24, b.due), { ready: [], next: null, kept: [] });
 });
 
-test("shouldNotify requires an enabled, non-empty reminder", () => {
-  assert.equal(
-    shouldNotify({ enabled: false, lastSignature: null, lastNotifiedAt: null }, "sig", NOW),
-    false,
-  );
-  assert.equal(
-    shouldNotify({ enabled: true, lastSignature: null, lastNotifiedAt: null }, "", NOW),
-    false,
-  );
+test("a deadline at the edge of the window triggers once, and a missed deadline never triggers", () => {
+  const now = +NOW;
+  const edge = { uid: "edge", due: now + 7_200_000 };
+  const view = { rows: [edge, { uid: "later", due: edge.due + 1 }, { uid: "overdue", due: now }], archived: [] };
+  assert.deepEqual(planReminders(null, view, [], 2, now), { ready: [edge], next: now + 1, kept: [] });
+  assert.deepEqual(planReminders(null, view, [], 0, now).ready, []);
 });
 
-test("shouldNotify fires for a new task set but not for an immediate repeat", () => {
-  const state = {
-    enabled: true,
-    lastSignature: "sig-1",
-    lastNotifiedAt: NOW.toISOString(),
-  };
-
-  assert.equal(shouldNotify(state, "sig-2", NOW), true);
-  assert.equal(shouldNotify(state, "sig-1", NOW), false);
+test("edits retain the original task identity, no private notes or titles enter the reminder view", () => {
+  const start = new Date(+NOW + 3_600_000).toISOString();
+  const original = makeTask({ id: "id:" + start, title: "Private title", start });
+  const edited = { ...original, start: new Date(+NOW + 8 * 3_600_000).toISOString(), note: "Private note" };
+  const view = reminderView([original], [edited], [], new Set(), new Set(), parseTerms(null));
+  assert.deepEqual(view, { rows: [{ uid: "id", due: Date.parse(edited.start), override: true }], archived: [] });
+  assert.equal(planReminders(null, view, [], 2, +NOW).next, +NOW + 6 * 3_600_000);
 });
 
-test("shouldNotify re-notifies once the cool-down has passed", () => {
-  const state = {
-    enabled: true,
-    lastSignature: "sig-1",
-    lastNotifiedAt: NOW.toISOString(),
-  };
-  const later = new Date(NOW.valueOf() + 21 * 60 * 60 * 1000);
-
-  assert.equal(shouldNotify(state, "sig-1", later), true);
+test("class meetings, hidden, completed and archived tasks never enter the active queue", () => {
+  const task = (id: string) => makeTask({ id });
+  const view = reminderView([], [task("open"), task("tick"), { ...task("class"), kind: "class" },
+    { ...task("old"), sourceCourseId: "_1_1" }], [task("hide")], new Set(["tick"]), new Set(),
+    { version: 1, courses: { _1_1: "1268" }, archived: { "1268": true } });
+  assert.deepEqual(view.archived, ["_1_1"]);
+  assert.deepEqual(planReminders(null, view, [], 24, +NOW).ready.map((item) => item.uid), ["open"]);
 });
 
-test("saveReminderState round-trips through restoreReminderState", () => {
-  const storage = new MemoryStorage();
-  const state = {
-    enabled: true,
-    lastSignature: "sig",
-    lastNotifiedAt: NOW.toISOString(),
-  };
-
-  saveReminderState(storage, state);
-
-  assert.deepEqual(restoreReminderState(storage), state);
+test("an all-day reminder is scheduled from the end of the local day", () => {
+  const task = makeTask({ id: "whole", allDay: true, dateKey: "2026-09-08" });
+  const view = reminderView([], [task], [], new Set(), new Set(), parseTerms(null));
+  assert.equal(planReminders(null, view, [], 2, +NOW).next, +new Date(2026, 8, 8, 21, 59, 59, 999));
 });
 
-test("restoreReminderState falls back safely on corrupt data", () => {
-  const storage = new MemoryStorage();
-  storage.setItem(REMINDER_STORAGE_KEY, "{not-json");
-
-  assert.deepEqual(restoreReminderState(storage), DEFAULT_REMINDER_STATE);
-  assert.equal(storage.getItem(REMINDER_STORAGE_KEY), null);
-});
-
-test("restoreReminderState ignores a payload with a different version", () => {
-  const storage = new MemoryStorage();
-  storage.setItem(
-    REMINDER_STORAGE_KEY,
-    JSON.stringify({
-      version: 99,
-      enabled: true,
-      lastSignature: "sig",
-      lastNotifiedAt: null,
-    }),
-  );
-
-  assert.deepEqual(restoreReminderState(storage), DEFAULT_REMINDER_STATE);
-});
-
-test("restoreReminderState returns defaults when nothing is stored", () => {
-  assert.deepEqual(restoreReminderState(new MemoryStorage()), DEFAULT_REMINDER_STATE);
+test("the reminder relay rejects malformed rows and discards unrelated fields", () => {
+  const row = { uid: "a", due: +NOW };
+  for (const wrong of [{ due: "today" }, { uid: 4 }, { blocked: "true" }, { due: Infinity }]) {
+    assert.equal(parseReminderView({ rows: [{ ...row, ...wrong }], archived: [] }), null);
+  }
+  assert.equal(parseReminderView({ rows: [], archived: ["bad"] }), null);
+  assert.ok(!JSON.stringify(parseReminderView({ rows: [{ ...row, note: "Private" }], archived: [] })).includes("Private"));
 });

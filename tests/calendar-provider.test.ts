@@ -265,6 +265,39 @@ test("accepting a sync link while the demo is showing saves no demo tick", async
 
 // --- the calendar page's own corrections and additions ----------------------------
 
+test("only a ready reminder relay receives saved decisions, never demo tasks, titles or notes", async () => {
+  const post = window.postMessage;
+  const sent: Array<{ rows: Array<{ uid: string; blocked?: boolean }> }> = [];
+  const app = await mount();
+  try {
+    window.postMessage = ((message: { kind: string; view: (typeof sent)[number] }) => {
+      if (message.kind === "reminder-state") sent.push(message.view);
+      else post.call(window, message, window.location.origin);
+    }) as typeof window.postMessage;
+    const connect = (origin: string) => act(async () => {
+      window.dispatchEvent(new window.MessageEvent("message", { origin, source: window as never,
+        data: { protocol: "betterhuskyct/background@1", kind: "request-reminders", target: "app" } }));
+    });
+    await connect("https://lms.uconn.edu");
+    assert.equal(sent.length, 0);
+    await connect(window.location.origin);
+    assert.deepEqual(sent.at(-1)?.rows, []);
+    const id = await importOneTask();
+    assert.equal(sent.at(-1)?.rows[0].uid, "a");
+    await act(async () => app.calendar.editEvent(id, { note: "Keep this private" }));
+    await act(async () => app.calendar.toggleTaskCompletion(id));
+    assert.equal(sent.at(-1)?.rows[0].blocked, true);
+    await act(async () => app.calendar.toggleTaskCompletion(id));
+    assert.ok(!sent.at(-1)?.rows[0].blocked);
+    await act(async () => app.calendar.hideEvent(id));
+    assert.equal(sent.at(-1)?.rows[0].blocked, true);
+    assert.doesNotMatch(JSON.stringify(sent), /Keep this private|Section 4.1 Homework/);
+  } finally {
+    window.postMessage = post;
+    await app.unmount();
+  }
+});
+
 async function importOneTask() {
   const incoming = (
     buildSyncPayload({

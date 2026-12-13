@@ -1,15 +1,19 @@
 import { CHANGE_KINDS, diffBackgroundSnapshot } from "./background-diff.js";
 import { parseChanges } from "../../src/lib/changes.ts";
+import { parseReminderView, planReminders, validHours } from "../../src/lib/reminders.ts";
+import { reminderText } from "./reminder-text.js";
 
 export const BACKGROUND_PROTOCOL = "betterhuskyct/background@1";
 export const BACKGROUND_KEY = "backgroundSync.v1";
 export const BACKGROUND_ALARM = "betterhuskyct-background";
+const DEADLINE = "betterhuskyct-deadline";
 const APP = "https://betterhuskyct.vercel.app";
 const LOGIN = "https://lms.uconn.edu/";
 const LOGIN_NOTICE = "betterhuskyct-login", CHANGES_NOTICE = "betterhuskyct-changes";
 const MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024;
 const emptyChanges = () => ({ version: 1, entries: [], baselines: [] });
-const defaults = () => ({ version: 1, settings: { enabled: true, notifications: false, locale: null,
+const defaults = () => ({ version: 1, reminderView: null, receipts: [],
+  settings: { enabled: true, notifications: false, deadlineHours: 0, locale: null,
   kinds: Object.fromEntries(CHANGE_KINDS.map((kind) => [kind, true])) }, snapshot: null, pendingChanges: emptyChanges(),
   basket: null, colors: null, lastAttempt: null, lastSuccess: null, needsLogin: false, loginNotified: false,
   lastError: null, runToken: null, lease: null, lastAckRevision: null, settingsRevision: 0 });
@@ -40,6 +44,7 @@ export function createBackgroundSync(api, options = {}) {
     state.settings = { ...defaults().settings, ...state.settings,
       kinds: { ...defaults().settings.kinds, ...state.settings?.kinds } };
     state.pendingChanges = parseChanges(JSON.stringify(state.pendingChanges), now());
+    if (!validHours(state.settings.deadlineHours)) state.settings.deadlineHours = 0;
     if (state.snapshot && !validBackgroundSnapshot(state.snapshot)) state.snapshot = null;
     return state;
   };
@@ -66,6 +71,41 @@ export function createBackgroundSync(api, options = {}) {
     } else await api.alarms.clear(BACKGROUND_ALARM);
   });
   const chinese = (state) => (state.settings.locale || options.language || globalThis.navigator?.language || "en").startsWith("zh");
+  // A single one-shot alarm tracks the next deadline. Its clock is independent of the
+  // six-hour network check and can use saved work during a login pause.
+  let reminderRevision = 0;
+  const deadlines = () => enqueue(async () => {
+    const revision = reminderRevision;
+    const state = await read();
+    const hours = state.settings.deadlineHours;
+    if (!hours || !state.settings.notifications) {
+      if (await api.alarms.get(DEADLINE)) await api.alarms.clear(DEADLINE);
+      return;
+    }
+    const at = now().valueOf();
+    const { ready, next, kept } = planReminders(state.snapshot, state.reminderView, state.receipts, hours, at);
+    if (ready.length) {
+      const allowed = await api.permissions.contains({ permissions: ["notifications"] });
+      if (revision !== reminderRevision) return;
+      if (!allowed) { await api.alarms.clear(DEADLINE); return; }
+      const words = reminderText[chinese(state) ? "zh-CN" : "en"];
+      // A failed delivery leaves the outstanding tasks eligible for a later attempt.
+      await api.alarms.create(DEADLINE, { when: at + 60_000 });
+      if (revision !== reminderRevision) return;
+      await api.notifications.create(DEADLINE, { type: "basic", iconUrl: "icons/icon-128.png",
+        title: words["reminders.notificationTitle"],
+        message: words["reminders.notificationBody"].replace("{count}", String(ready.length)).replace("{hours}", String(hours)),
+      });
+      kept.push(...ready);
+    }
+    if (ready.length || kept.length !== state.receipts.length) {
+      state.receipts = kept;
+      await api.storage.local.set({ [BACKGROUND_KEY]: state });
+    }
+    if (next === null) await api.alarms.clear(DEADLINE);
+    else if ((await api.alarms.get(DEADLINE))?.scheduledTime !== next) await api.alarms.create(DEADLINE, { when: next });
+  });
+  const refreshDeadlines = () => deadlines().catch(() => undefined);
   const notify = async (entries, login, revision) => {
     if (!(await api.permissions.contains({ permissions: ["notifications"] }))) return;
     await enqueue(async () => {
@@ -127,6 +167,7 @@ export function createBackgroundSync(api, options = {}) {
       });
       await schedule();
       if (completed.ok) {
+        await refreshDeadlines();
         await api.tabs.query({ url: [APP + "/*"] }).then((tabs) => Promise.all(tabs.map((tab) =>
           api.tabs.sendMessage(tab.id, { protocol: BACKGROUND_PROTOCOL, target: "relay", kind: "available" }, { frameId: 0 }).catch(() => undefined),
         ))).catch(() => undefined);
@@ -165,6 +206,15 @@ export function createBackgroundSync(api, options = {}) {
     }
     if (!app && !popup) return { ok: false, reason: "forbidden" };
     if (message.kind === "status") return status();
+    if (message.kind === "reminder-state") {
+      if (!app) return { ok: false, reason: "forbidden" };
+      const view = parseReminderView(message.view);
+      if (!view) return { ok: false, reason: "invalid" };
+      reminderRevision++;
+      await update((state) => { state.reminderView = view; });
+      await refreshDeadlines();
+      return { ok: true };
+    }
     if (message.kind === "run-now") { void run("manual"); return { ok: true }; }
     if (message.kind === "open-settings") {
       try {
@@ -176,8 +226,11 @@ export function createBackgroundSync(api, options = {}) {
     if (message.kind === "settings") {
       const patch = message.settings;
       if (!patch || typeof patch !== "object") return { ok: false, reason: "invalid" };
+      if (patch.deadlineHours !== undefined && !validHours(patch.deadlineHours)) return { ok: false, reason: "invalid" };
       if (patch.notifications === true && !(await api.permissions.contains({ permissions: ["notifications"] }))) return { ok: false, reason: "permission" };
+      if (patch.notifications !== undefined || patch.deadlineHours !== undefined) reminderRevision++;
       await update((state) => {
+        if (validHours(patch.deadlineHours)) state.settings.deadlineHours = patch.deadlineHours;
         for (const key of ["enabled", "notifications"]) if (typeof patch[key] === "boolean") state.settings[key] = patch[key];
         if (["en", "zh-CN", null].includes(patch.locale)) state.settings.locale = patch.locale;
         for (const kind of CHANGE_KINDS) if (typeof patch.kinds?.[kind] === "boolean") state.settings.kinds[kind] = patch.kinds[kind];
@@ -186,6 +239,7 @@ export function createBackgroundSync(api, options = {}) {
       });
       if (patch.enabled === false) await api.offscreen.closeDocument().catch(() => undefined);
       await schedule();
+      if (patch.notifications !== undefined || patch.deadlineHours !== undefined) await refreshDeadlines();
       if (patch.enabled === true) void run("enabled");
       return status();
     }
@@ -218,15 +272,31 @@ export function createBackgroundSync(api, options = {}) {
     return { ok: false, reason: "invalid" };
   };
   const install = () => {
-    api.alarms.onAlarm.addListener((alarm) => { if (alarm.name === BACKGROUND_ALARM) void run("alarm"); });
-    api.runtime.onStartup.addListener(() => { void schedule().catch(() => undefined); });
-    api.runtime.onInstalled.addListener(() => { void schedule().catch(() => undefined); });
+    api.alarms.onAlarm.addListener((alarm) => {
+      if (alarm.name === BACKGROUND_ALARM) void run("alarm");
+      if (alarm.name === DEADLINE) void refreshDeadlines();
+    });
+    const restore = () => {
+      void schedule().catch(() => undefined);
+      void refreshDeadlines();
+    };
+    api.runtime.onStartup.addListener(restore);
+    api.runtime.onInstalled.addListener(restore);
+    api.permissions.onRemoved?.addListener(({ permissions }) => {
+      if (!permissions?.includes("notifications")) return;
+      reminderRevision++;
+      void update((state) => {
+        state.settings.notifications = false;
+        state.settingsRevision++;
+      }).then(refreshDeadlines).catch(() => undefined);
+    });
     api.tabs.onUpdated.addListener((_id, change, tab) => {
       if (change.status !== "complete" || !/^https:\/\/(?:lms|huskyct)\.uconn\.edu\//.test(tab.url || "")) return;
       void enqueue(read).then((state) => { if (state.needsLogin && state.settings.enabled) void run("login-check"); });
     });
     api.tabs.onRemoved.addListener((id) => { void update((state) => { if (state.lease?.owner === id) state.lease = null; }).catch(() => undefined); });
     api.notifications?.onClicked?.addListener((id) => {
+      if (id === DEADLINE) void api.tabs.create({ url: APP + "/tasks" });
       if (id === LOGIN_NOTICE || id === CHANGES_NOTICE) void api.tabs.create({ url: id === LOGIN_NOTICE ? LOGIN : APP + "/changes" });
     });
     api.storage.onChanged.addListener((changes, area) => {
@@ -240,7 +310,7 @@ export function createBackgroundSync(api, options = {}) {
         }
       }).catch(() => undefined);
     });
-    void schedule().catch(() => undefined);
+    restore();
   };
   return { handle, run, install, enqueue };
 }

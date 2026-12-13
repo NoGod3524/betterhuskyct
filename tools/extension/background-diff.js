@@ -1,3 +1,4 @@
+import { eventUid as taskUid } from "../../src/lib/calendar-types.ts";
 // The build replaces this source import with the same compiled Changes module shipped in the ZIP.
 import { createChangeId, parseChanges, recordChanges } from "../../src/lib/changes.ts";
 import { parseAnnouncementCandidates } from "../../src/lib/announcements.ts";
@@ -6,11 +7,7 @@ export const CHANGE_KINDS = ["grade", "announcement-new", "announcement-edited",
 const list = (value) => Array.isArray(value) ? value : [];
 const code = (value) => value ? String(value).toUpperCase().replace(/[^A-Z0-9]/g, "") : "unknown";
 const tasks = (snapshot) => list(snapshot?.tasks?.feeds).flatMap((feed) => list(feed.events));
-export function taskUid(task) {
-  if (task.id.startsWith("huskyct-due-")) return task.id;
-  const suffix = ":" + task.start;
-  return task.id.endsWith(suffix) && task.id.length > suffix.length ? task.id.slice(0, -suffix.length) : task.id;
-}
+export { taskUid };
 const taskScope = (task) => task.sourceCourseId ? `deadlines:id:${task.sourceCourseId}` : `deadlines:${code(task.course)}`;
 const announcementScope = (item) => item.sourceCourseId ? `announcements:id:${item.sourceCourseId}` : `announcements:code:${code(item.courseCode)}`;
 const courseKey = (course) => /^_\d+_\d+$/.test(course.id) ? "id:" + course.id : course.code ? "code:" + course.code.toUpperCase() : "id:" + course.id;

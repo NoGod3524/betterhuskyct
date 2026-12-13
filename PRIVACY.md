@@ -22,7 +22,11 @@ What it reads stays inside your browser. Manual sync passes data from HuskyCT to
 
 Clearing BetterHuskyCT's site data removes the website's copy. Removing the extension removes its own copy. Background sync can read data again while enabled; turn it off before clearing data you do not want imported again. Website backups export the website's saved data, not the extension's separate cache.
 
-System notifications are also optional and start off. Enabling them requests the browser's notification permission. A notification preview can show course names and item titles on your device. The first background reading is a baseline and does not create notifications.
+System notifications are also optional and start off. Enabling them requests the browser's notification permission. A notification preview can show course names and item titles on your device. The first background reading establishes the baseline for course changes.
+
+Deadline reminders start off. Choose 24 hours or 2 hours in Settings or the extension popup. The app passes a compact list of task IDs, deadlines, observation times, local edits to due times, completion and visibility flags, and archived term and course IDs to the extension on this device. This lets the extension honor your choices even after the app closes. The list omits notes, announcement bodies and titles. The extension stores this list locally alongside its last sync and records which task and deadline pairs it has already announced. The website never requests notification permission.
+
+Reminders use the last saved data, including while background checks are off or waiting for sign-in. A local alarm can show the number of upcoming deadlines while the browser runs. Opening the browser late can trigger a missed reminder only before its deadline. A new due time can trigger a new reminder. The extension's choices and delivery history are separate from website backups.
 
 This policy covers the extension. The BetterHuskyCT website is a separate program and is described in the project's README; in particular, its announcement features that use a language model send the text of announcements to the website's server, which passes it to a model provider to produce a summary or a list of suggested tasks. The extension does not do that, and nothing in the extension's data reaches the website's server except through those features.
 
@@ -30,8 +34,8 @@ This policy covers the extension. The BetterHuskyCT website is a separate progra
 
 - `storage`, `unlimitedStorage`: to keep what it reads (including course files you ask for) on your device.
 - `scripting`: to run the helper in HuskyCT's and BetterHuskyCT's pages.
-- `alarms`, `offscreen`: to schedule background checks and run the bundled reader in a document with DOM support. Checks start enabled and can be turned off in the popup.
-- `notifications` (optional): to show local course-update and sign-in reminders only when you enable them. No push server is used.
+- `alarms`, `offscreen`: to schedule background checks and local deadline alarms and run the bundled reader in a document with DOM support. Checks start enabled and can be turned off in the popup.
+- `notifications` (optional): to show local course updates, sign-in notices and deadline reminders only when you enable them. No push server is used.
 - Access to `lms.uconn.edu`, `huskyct.uconn.edu` and `betterhuskyct.vercel.app`: to read HuskyCT and to hand the result to BetterHuskyCT. No other site.
 
 ## Source and contact

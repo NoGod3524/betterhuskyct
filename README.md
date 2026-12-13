@@ -55,7 +55,7 @@ BetterHuskyCT was built at UConn against HuskyCT (Blackboard), which is the awkw
 - **Courses named for you** — a Blackboard feed titles a class meeting `Environmental Science` and never says which course it is, so the app looks the title up in UConn's public course catalogue and fills in `NRE 1000E` itself. Nothing to configure
 - **Several calendars, several courses** — HuskyCT has a feed per course, and a sync brings them all; file each under a course (code plus LEC / DIS / LAB / SEM), and every task shows its course, whether it is a class meeting or an assignment, its room, and the exact due time — with a per-task picker for the rows the default gets wrong
 - **Rolling 7-day view** — Today / Tomorrow / This week, grouped and time-sorted
-- **Due-soon reminders** — an in-app banner for anything due in the next 24 hours, plus optional browser notifications while the app is open
+- **Due-soon reminders** — choose Off, 24 hours or 2 hours under System notifications. The desktop extension uses saved deadlines even with both sites closed. Without the extension, export an .ics file from To-do.
 - **Works on a phone** — below 1024 px a bar along the bottom reaches every page (four main ones, and a *More* sheet with the rest), buttons and the completion checkbox are finger-sized on a touch screen, and the header fits the width
 - **Installable and offline** — add it to a phone's home screen as a PWA and keep reading saved tasks without a connection
 - **Announcements** — the browser helper brings your courses' announcements in on the same press as the deadlines, newest first and grouped by course
@@ -162,7 +162,7 @@ src/
 │  ├─ use-event-edits.ts                         # Hand corrections, own events, and moved-deadline notices
 │  ├─ use-task-status.ts                         # What is done: ticks, HuskyCT's gradebook, reopened tasks
 │  ├─ term-picker.tsx, use-terms.ts              # Browse saved terms and archive or restore them locally
-│  ├─ use-reminders.ts                           # The page's own nudge about work due soon
+│  ├─ use-reminders.ts                           # Share local deadline decisions with the extension
 │  ├─ use-course-catalogue.ts                    # Fetches the course catalogue when a task needs it
 │  ├─ app-shell.tsx                              # Sidebar, header with Sync and search, section tabs, footer
 │  ├─ sub-nav.tsx                                # The current section's pages, as tabs at its top
@@ -225,7 +225,7 @@ src/
    ├─ todo.ts, task-overview.ts, exams.ts, undated-todos.ts# The to-do list's sections; counts; exams ahead; to-dos with no date
    ├─ task-status.ts                             # Which deadlines the gradebook says are done, and why
    ├─ terms.ts                                   # Course IDs, term boundaries and archived views
-   ├─ reminders.ts, quick-add.ts, search.ts, seen.ts# Due-soon detection; the add form; search; what is new
+   ├─ reminders.ts, quick-add.ts, search.ts, seen.ts# Deadline scheduling; the add form; search; what is new
    ├─ course-key.ts                              # A course's one name across sources, its address and tabs
    ├─ course-outline.ts                          # Match HuskyCT course IDs across sources without guessing a section
    ├─ export.ts                                  # CSV export
@@ -333,7 +333,7 @@ slowly, so running it once a semester is plenty. Pass a term to limit it:
 - **Completion follows stable source identities.** A deadline with one source UID keeps its tick, note and course choice when it moves. Legacy records without a stable source identity are kept separately rather than guessed to be the same task.
 - **A rolling 7 days, not a calendar week.** The question the app answers is "what's due next", not "what is on this week's grid".
 - **No i18n library.** The string set is bounded and small; two dictionaries plus a lookup function were enough.
-- **Background checks use the browser.** Due-soon reminders still run while the app is open. The extension's separate, optional six-hour checks can notify about course changes while the browser runs. They use the existing HuskyCT session, pause on 401, and need no push server or stored account credentials.
+- **Background checks use the browser.** Deadline reminders start off. A local alarm follows the next deadline while the browser runs. It skips completed, hidden, archived and overdue work. Reopening the browser catches reminders for tasks still due. The extension's optional six-hour checks can notify about course changes. They use the existing HuskyCT session, pause on 401, and need no push server or stored account credentials.
 - **Offline means the app shell, not the data.** The service worker serves navigations network-first (so a new deploy lands immediately) and hashed assets cache-first. The tasks themselves already live in `localStorage`.
 
 ## Testing
@@ -349,7 +349,7 @@ BetterHuskyCT started as a personal tool. Deadlines were spread across HuskyCT, 
 - [x] CI: run `test` / `lint` / `build` on every pull request
 - [x] To-do completion rate, overall and per course (replaces the Insights view)
 - [x] Installable PWA with an offline app shell
-- [x] Due-soon reminders (while the app is open)
+- [x] Desktop extension reminders with the website closed
 - [x] Export tasks to CSV
 - [x] Course inbox with unread change history
 - [x] Optional extension background checks and course-change notifications
