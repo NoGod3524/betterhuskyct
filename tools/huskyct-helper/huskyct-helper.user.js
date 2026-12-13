@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HuskyCT Helper
 // @namespace    https://github.com/NoGod3524/betterhuskyct
-// @version      2.2.2
+// @version      2.3.0
 // @description  Reads your HuskyCT deadlines, announcements, grades and course files through HuskyCT's own data, and sends them to BetterHuskyCT. Nothing leaves your browser.
 // @author       Yinuo (NoGod3524)
 // @homepageURL  https://github.com/NoGod3524/betterhuskyct
@@ -52,7 +52,7 @@
   // Shown in the panel header and in the PRODID of every file this writes, so
   // it has to agree with `@version` in the metadata block above — otherwise the
   // panel reports a version the browser never installed. A test enforces it.
-  const VERSION = "2.2.2";
+  const VERSION = "2.3.0";
   const PANEL_WIDTH = 340;
 
   // Only the packaged offscreen page can select this mode. A website cannot redirect the
@@ -498,8 +498,11 @@
       if (!raw) return emptyBasket();
       const parsed = JSON.parse(raw);
       if (!parsed || parsed.version !== BASKET_VERSION) return emptyBasket();
+      const courseTerms = Object.fromEntries(Object.entries(parsed.courseTerms || {}).filter(([id, term]) =>
+        /^_\d+_\d+$/.test(id) && typeof term === "string" && /^1\d{2}[1358]$/.test(term)));
       return {
         version: BASKET_VERSION,
+        ...(Object.keys(courseTerms).length ? { courseTerms } : {}),
         courses: (Array.isArray(parsed.courses) ? parsed.courses : [])
           .filter((course) => course && typeof course.id === "string")
           .map((course) => ({
@@ -533,13 +536,22 @@
   }
 
   /** Adds courses not seen before, at the end, keeping what is known about the rest. */
-  function rememberCourses(basket, courses) {
+  function rememberCourses(basket, courses, cards = []) {
     const known = new Set(basket.courses.map((course) => course.id));
     const added = courses
       .filter((course) => !known.has(course.id))
       .map((course) => ({ id: course.id, code: course.code, announcements: [], announcementsAt: null }));
-    if (added.length === 0) return { basket, changed: false };
-    return { basket: { ...basket, courses: basket.courses.concat(added) }, changed: true };
+    // Older memberships can identify records already saved, without fetching those courses again.
+    const courseTerms = { ...basket.courseTerms };
+    let changed = added.length > 0;
+    for (const card of cards) {
+      if (!card.term || courseTerms[card.id] === card.term) continue;
+      courseTerms[card.id] = card.term;
+      changed = true;
+    }
+    if (!changed) return { basket, changed: false };
+    return { basket: { ...basket, courses: basket.courses.concat(added),
+      ...(Object.keys(courseTerms).length ? { courseTerms } : {}) }, changed: true };
   }
 
   /**
@@ -725,11 +737,11 @@
 
   /** The term code of a course ("1268"), from its readable id or, failing that, its term's name. */
   function termOfCourse(course) {
-    const fromId = /^(\d{4})-/.exec(String(course.courseId || ""));
+    const fromId = /^(1\d{2}[1358])-/.exec(String(course.courseId || ""));
     if (fromId) return fromId[1];
-    const named = /(spring|summer|fall)\s+(\d{4})/i.exec(String((course.term && course.term.name) || ""));
+    const named = /\b(winter|spring|summer|fall)(?:\s+(?:session|intersession))?\s+(20\d{2})\b/i.exec(String((course.term && course.term.name) || ""));
     if (!named) return null;
-    const season = { spring: 3, summer: 5, fall: 8 }[named[1].toLowerCase()];
+    const season = { winter: 1, spring: 3, summer: 5, fall: 8 }[named[1].toLowerCase()];
     return String(1000 + (Number(named[2]) % 100) * 10 + season);
   }
 
@@ -790,15 +802,24 @@
     return { cards: list, queue: coursesToCollect(list, new Date()) };
   }
 
-  /**
-   * UConn's term code for a date: `1` + the year's last two digits + the
-   * season — 3 spring, 5 summer, 8 fall. 2026-09-27 is 1268, the prefix on
-   * every Fall 2026 course id.
-   */
+  // The standalone userscript also runs abroad. Use campus dates, including both sides of New Year.
+  const GRACE_DAYS = 21;
+  function termWindow(date) {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/New_York", year: "numeric", month: "numeric", day: "numeric",
+    }).formatToParts(date);
+    const part = (type) => Number(parts.find((item) => item.type === type).value);
+    const year = part("year"), month = part("month"), day = part("day");
+    const base = 1000 + (year % 100) * 10;
+    // Month and day here are intake cutoffs, not claims about the Registrar's exact first class.
+    const [season, startMonth, startDay, previous] = month === 1 && day <= 21 ? [1, 1, 1, base - 2]
+      : month <= 5 ? [3, 1, 22, base + 1] : month <= 7 ? [5, 6, 1, base + 3] : [8, 8, 1, base + 5];
+    const elapsed = Date.UTC(year, month - 1, day) - Date.UTC(year, startMonth - 1, startDay);
+    return { current: base + season, overlap: elapsed < GRACE_DAYS * 86400000 ? previous : null };
+  }
+
   function termCodeFor(date) {
-    const month = date.getMonth();
-    const season = month <= 4 ? 3 : month <= 6 ? 5 : 8;
-    return 1000 + (date.getFullYear() % 100) * 10 + season;
+    return termWindow(date).current;
   }
 
   /**
@@ -811,20 +832,20 @@
    */
   function coursesToCollect(cards, now) {
     const terms = cards.map((card) => Number(card.term)).filter(Boolean);
-    const current = termCodeFor(now || new Date());
+    const { current, overlap } = termWindow(now || new Date());
     const earliest = terms.some((term) => term >= current) ? current : terms.length ? Math.max(...terms) : 0;
     return cards
-      .filter((card) => !card.term || Number(card.term) >= earliest)
+      .filter((card) => !card.term || Number(card.term) >= earliest || Number(card.term) === overlap)
       .map((card) => ({ id: card.id, code: card.code }));
   }
 
-  /** The term the courses of a sync belong to, as "Fall 2026" (the earliest, if they differ). */
+  /** Keep the legacy batch label only when the whole reading has one known term. */
   function walkTerm(found) {
     const terms = found.cards
       .filter((card) => found.queue.some((course) => course.id === card.id))
       .map((card) => Number(card.term))
       .filter(Boolean);
-    return termLabel(terms.length ? Math.min(...terms) : termCodeFor(new Date()));
+    return terms.length === found.queue.length && new Set(terms).size === 1 ? termLabel(terms[0]) : null;
   }
 
   // --- course materials ---------------------------------------------------------
@@ -837,7 +858,7 @@
    */
 
   const VIDEO_HOSTS = /(youtube\.com|youtu\.be|vimeo\.com|vidyard\.com|panopto|kaltura|mediaspace|zoom\.us\/rec)/i;
-  const TERM_SEASONS = { 3: "Spring", 5: "Summer", 8: "Fall" };
+  const TERM_SEASONS = { 1: "Winter", 3: "Spring", 5: "Summer", 8: "Fall" };
 
   /**
    * A link without Outlook's safe-links wrapper. Links pasted in from a UConn
@@ -1410,7 +1431,7 @@
    * `announcements` is always present, empty or not, so the shape of what this
    * sends does not change with which page the button was pressed on.
    */
-  function syncPayload(records, now, announcements, courseColors) {
+  function syncPayload(records, now, announcements, courseColors, courseTerms) {
     const stamp = (now || new Date()).toISOString();
     return {
       version: SYNC_VERSION,
@@ -1427,6 +1448,7 @@
       courses: { version: 1, courses: [], assignments: {} },
       announcements: announcements || [],
       courseColors: courseColors || {},
+      ...(courseTerms ? { courseTerms } : {}),
     };
   }
 
@@ -1464,7 +1486,7 @@
     result.connected = true;
 
     const { records, announcements } = basketContents(basket);
-    const payload = syncPayload(records, new Date(), announcements, colorsByCode(window.localStorage, basket));
+    const payload = syncPayload(records, new Date(), announcements, colorsByCode(window.localStorage, basket), basket.courseTerms);
     const stored = nextFromApp("stored", null, options.storedTimeout, TASKS_PROTOCOL);
     // Which parts this sync read, so BetterHuskyCT's sync status is right however the sync started.
     post(status ? { kind: "sync", payload, status } : { kind: "sync", payload });
@@ -1615,7 +1637,7 @@
     const save = (result) => {
       if (result.changed) writeBasket(storage, result.basket);
     };
-    save(rememberCourses(readBasket(storage), queue));
+    save(rememberCourses(readBasket(storage), queue, found.cards));
 
     // The deadlines are extra to what a sync is for, like the files: a calendar that will not
     // answer leaves them out and does not fail the sync, and what it hit is not what a failure reports.
@@ -1710,7 +1732,7 @@
     // A BetterHuskyCT tab that has only just been opened needs a few seconds to load before it answers.
     const waits = Object.assign({ connectTimeout: 15000 }, timing);
     const summary = basketSummary(basket);
-    if (summary.deadlines > 0 || summary.announcements > 0) {
+    if (summary.deadlines > 0 || summary.announcements > 0 || basket.courseTerms) {
       const result = await sendTasksToBhc(tab, basket, waits, status);
       if (result.connected && result.stored) parts.push(t("sentPartTasks", result));
       else failed = true;

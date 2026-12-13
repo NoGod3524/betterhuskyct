@@ -57,7 +57,7 @@ export function recordSyncChanges(
     const scope = deadlineScope(task, after.courses);
     if (!previousUids.has(uid) && (current.baselines.includes(scope) || priorScopes.has(scope))) {
       entries.push({ id: createChangeId("deadline-added", uid, task.start, payload.exportedAt), at,
-        kind: "deadline-added", courseCode, title: task.title,
+        kind: "deadline-added", courseCode, title: task.title, sourceCourseId: task.sourceCourseId,
         detail: { to: task.allDay && task.dateKey ? task.dateKey : task.start }, ref: { page: "/tasks", id: task.id }, read: false });
     }
     baselines.add(scope);
@@ -67,7 +67,7 @@ export function recordSyncChanges(
     if (!task) continue;
     const previous = previousById.get(move.from);
     entries.push({ id: createChangeId("deadline-moved", move.uid, move.fromStart, move.toStart, payload.exportedAt), at,
-      kind: "deadline-moved", courseCode: taskCode(task, after.courses), title: task.title,
+      kind: "deadline-moved", courseCode: taskCode(task, after.courses), title: task.title, sourceCourseId: task.sourceCourseId,
       detail: { from: previous?.allDay && previous.dateKey ? previous.dateKey : move.fromStart,
         to: task.allDay && task.dateKey ? task.dateKey : move.toStart }, ref: { page: "/tasks", id: task.id }, read: false });
   }
@@ -80,7 +80,7 @@ export function recordSyncChanges(
     // A helper's To Do UID uses the gradebook column id too. Both deliveries describe one completion.
     // ponytail: report completion once per UID; submission history needs source attempt revisions.
     entries.push({ id: createChangeId("done-by-huskyct", eventUid(task)), at,
-      kind: "done-by-huskyct", courseCode: taskCode(task, after.courses), title: task.title,
+      kind: "done-by-huskyct", courseCode: taskCode(task, after.courses), title: task.title, sourceCourseId: task.sourceCourseId,
       ref: { page: "/tasks", id }, read: false });
   }
 
@@ -95,7 +95,7 @@ export function recordSyncChanges(
     if (previous ? previous.title !== announcement.title || previous.body !== announcement.body
       : current.baselines.includes(scope) || oldAnnouncementScopes.has(scope)) {
       entries.push({ id: createChangeId(kind, announcement.id, payload.exportedAt), at, kind,
-        courseCode: announcement.courseCode, title: announcement.title,
+        courseCode: announcement.courseCode, title: announcement.title, sourceCourseId: announcement.sourceCourseId,
         ref: { page: "/announcements", id: announcement.id }, read: false });
     }
     baselines.add(scope);
@@ -134,7 +134,7 @@ export function recordGradeChanges(current: ChangesStore, before: GradesSnapshot
       }
       if (doneReasonOf(item) && (!old || !doneReasonOf(old))) {
         entries.push({ id: createChangeId("done-by-huskyct", `huskyct-todo-${encodeURIComponent(item.id)}`), at,
-          kind: "done-by-huskyct", courseCode: course.code, title: item.title,
+          kind: "done-by-huskyct", courseCode: course.code, sourceCourseId: course.id, title: item.title,
           ref: { page: "/tasks" }, read: false });
       }
     }

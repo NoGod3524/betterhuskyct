@@ -38,6 +38,7 @@ export function parseCustomEvent(value: unknown): CustomEvent | null {
     id: value.id,
     title: value.title,
     course: value.course as string | null,
+    ...(typeof value.sourceCourseId === "string" && /^_\d+_\d+$/.test(value.sourceCourseId) ? { sourceCourseId: value.sourceCourseId } : {}),
     start: value.start,
     dateKey: value.dateKey,
     end: value.end as string | null,
@@ -72,6 +73,7 @@ export function createCustomEventId(): string {
 }
 
 export type CustomEventInput = {
+  sourceCourseId?: string;
   /** Stable identity for an automated addition that may be retried. */
   id?: string;
   title: string;
@@ -98,6 +100,7 @@ export function buildCustomEvent(input: CustomEventInput): CustomEvent {
     id: input.id ?? createCustomEventId(),
     title: input.title,
     course: input.course,
+    ...(input.sourceCourseId && /^_\d+_\d+$/.test(input.sourceCourseId) ? { sourceCourseId: input.sourceCourseId } : {}),
     start: input.start,
     dateKey: input.allDay ? localDateKey(input.start) : null,
     end: input.end,

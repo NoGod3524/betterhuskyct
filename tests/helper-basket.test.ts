@@ -349,6 +349,7 @@ test("the panel's Sync now reads HuskyCT's data and sends it to BetterHuskyCT, w
   assert.ok(tasks, "the deadlines and announcements were not sent");
   // What the sync read goes with them, so the status is right with no BetterHuskyCT press behind it.
   assert.deepEqual(plain(tasks.status), READ_REPORT);
+  assert.deepEqual(plain((tasks.payload as { courseTerms?: unknown }).courseTerms), { _203765_1: "1268", _198430_1: "1268" });
   assert.equal(page.button("sync").disabled, false, "the button stays off after the sync");
 });
 
@@ -458,6 +459,22 @@ test("only this term's courses are read, and a later term's too", () => {
   // A break between terms, with every course on the list older than today's term: the newest stands in.
   const old = [{ id: "_1_1", code: "A 1000", term: "1263" }, { id: "_2_1", code: "B 1000", term: "1268" }];
   assert.deepEqual(plain(helper.coursesToCollect(old, new Date(2027, 0, 15))).map((course) => course.id), ["_2_1"]);
+});
+
+test("the 21-day overlap follows Connecticut days and keeps Winter separate from Spring", () => {
+  const { helper } = openPage("https://lms.uconn.edu/ultra/stream", "");
+  const terms = ["1263", "1265", "1268", "1271", "1273", null];
+  const cards = terms.map((term, i) => ({ id: `_${i}_1`, code: "COMM 1000", term }));
+  const ids = (iso: string) => plain(helper.coursesToCollect(cards, new Date(iso))).map((row) => row.id);
+  assert.deepEqual(ids("2027-01-01T05:00:00Z"), ["_2_1", "_3_1", "_4_1", "_5_1"]);
+  assert.deepEqual(ids("2027-01-22T04:59:59Z"), ["_2_1", "_3_1", "_4_1", "_5_1"]);
+  assert.deepEqual(ids("2027-01-22T05:00:00Z"), ["_3_1", "_4_1", "_5_1"]);
+  assert.deepEqual(ids("2027-02-12T04:59:59Z"), ["_3_1", "_4_1", "_5_1"]);
+  assert.deepEqual(ids("2027-02-12T05:00:00Z"), ["_4_1", "_5_1"]);
+  for (const [month, previous] of [["06", "_0_1"], ["08", "_1_1"]]) {
+    assert.ok(ids(`2026-${month}-22T03:59:59Z`).includes(previous));
+    assert.ok(!ids(`2026-${month}-22T04:00:00Z`).includes(previous));
+  }
 });
 
 test("UConn term codes follow the calendar", () => {

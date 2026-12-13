@@ -157,7 +157,7 @@ export function parseStoredAnnouncements(rawValue: string): Announcement[] | nul
       return null;
     }
 
-    return parsed.announcements.slice(0, MAX_ANNOUNCEMENTS);
+    return parsed.announcements;
   } catch {
     return null;
   }
@@ -166,7 +166,8 @@ export function parseStoredAnnouncements(rawValue: string): Announcement[] | nul
 export function serializeAnnouncements(announcements: Announcement[]): string {
   return JSON.stringify({
     version: ANNOUNCEMENTS_STORAGE_VERSION,
-    announcements: announcements.slice(0, MAX_ANNOUNCEMENTS),
+    // The cap applies to one delivery. Local history may span several archived terms.
+    announcements,
   });
 }
 

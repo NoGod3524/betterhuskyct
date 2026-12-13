@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { CoursePage } from "@/components/course-page";
+import { TermBrowser } from "@/components/term-picker";
 import { providersFromEnv } from "@/lib/summary-models";
 
 export const metadata: Metadata = {
@@ -15,7 +16,7 @@ export default async function CourseRoute({ params }: PageProps<"/courses/[slug]
   const summariesEnabled = providersFromEnv(process.env).length > 0;
   return (
     <Suspense>
-      <CoursePage slug={slug} summariesEnabled={summariesEnabled} />
+      <TermBrowser><CoursePage slug={slug} summariesEnabled={summariesEnabled} /></TermBrowser>
     </Suspense>
   );
 }

@@ -35,7 +35,7 @@
     const basket = helper.readBasket(storage);
     const colors = helper.readColors(storage);
     const contents = helper.basketContents(basket);
-    const tasks = helper.syncPayload(contents.records, new Date(at), contents.announcements, helper.colorsByCode(storage, basket));
+    const tasks = helper.syncPayload(contents.records, new Date(at), contents.announcements, helper.colorsByCode(storage, basket), basket.courseTerms);
     const snapshot = {
       version: 1, revision: crypto.randomUUID(), at,
       tasks: { ...tasks, doneByHuskyct: {}, reopened: [] },

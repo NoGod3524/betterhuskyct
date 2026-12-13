@@ -71,6 +71,7 @@ BetterHuskyCT was built at UConn against HuskyCT (Blackboard), which is the awkw
 - **To-do that ticks itself** — every deadline still to hand in, overdue first, by course. Work HuskyCT's gradebook says is handed in ("1 attempt submitted") or graded is marked done for you, matched on course and whole title, and badged *Submitted* or *Graded*; it errs towards leaving a task open, and pressing the tick reopens one that is wrong. Anything else you tick yourself, and the state is saved in your browser
 - **Each course in its HuskyCT colour** — the helper reads each course's colour from HuskyCT's course list on every sync and sends it with the deadlines; course chips on the to-do list, the dashboard and the calendar, and the to-do filters, use it. A course whose colour could not be read keeps the one this app picks
 - **Completion on the to-do list** — how much of the term's work is done, overall and per course
+- **Term archives** — choose a term in Courses to browse, archive or restore it. The helper keeps reading the previous term for 21 days after each campus cutoff (January 1 and 22, June 1, August 1, Eastern time). Winter is separate. Archiving is manual, keeps the data on this device and leaves unclassified courses visible. The course-to-term map and archive choices travel in backups.
 - **English / 简体中文** — one-click language toggle, remembered across visits
 - **Local persistence** — syncing again preserves your completion state
 - **Privacy by design** — no NetID, no password, no account. Everything the helper brings stays in this browser
@@ -160,6 +161,7 @@ src/
 │  ├─ use-course-book.ts                         # The courses the student named, and which task is whose
 │  ├─ use-event-edits.ts                         # Hand corrections, own events, and moved-deadline notices
 │  ├─ use-task-status.ts                         # What is done: ticks, HuskyCT's gradebook, reopened tasks
+│  ├─ term-picker.tsx, use-terms.ts              # Browse saved terms and archive or restore them locally
 │  ├─ use-reminders.ts                           # The page's own nudge about work due soon
 │  ├─ use-course-catalogue.ts                    # Fetches the course catalogue when a task needs it
 │  ├─ app-shell.tsx                              # Sidebar, header with Sync and search, section tabs, footer
@@ -222,6 +224,7 @@ src/
    ├─ courses.ts, course-catalogue.ts, course-colors.ts# Course list and overrides; UConn catalogue titles; each course's colour
    ├─ todo.ts, task-overview.ts, exams.ts, undated-todos.ts# The to-do list's sections; counts; exams ahead; to-dos with no date
    ├─ task-status.ts                             # Which deadlines the gradebook says are done, and why
+   ├─ terms.ts                                   # Course IDs, term boundaries and archived views
    ├─ reminders.ts, quick-add.ts, search.ts, seen.ts# Due-soon detection; the add form; search; what is new
    ├─ course-key.ts                              # A course's one name across sources, its address and tabs
    ├─ course-outline.ts                          # Match HuskyCT course IDs across sources without guessing a section

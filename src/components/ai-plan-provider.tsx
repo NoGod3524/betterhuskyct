@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { useCalendar } from "@/components/calendar-provider";
+import { useCalendar, useTermScope } from "@/components/calendar-provider";
 import { DELIVERY_EVENT, type DeliveryDetail } from "@/components/helper-deliveries";
 import {
   addFound,
@@ -66,14 +66,20 @@ export type AiPlanValue = {
   toggleUndated: (id: string) => void;
   removeUndated: (id: string) => void;
   /** Adds a to-do with no day, from the announcements page; returns its id. It needs no AI. */
-  addUndated: (todo: { title: string; course: string | null; note: string | null }) => string;
+  addUndated: (todo: { title: string; course: string | null; note: string | null; sourceCourseId?: string }) => string;
 };
 
 const AiPlanContext = createContext<AiPlanValue | null>(null);
 
 /** Null outside the provider, so a page tested on its own still renders without the AI parts. */
 export function useAiPlan(): AiPlanValue | null {
-  return useContext(AiPlanContext);
+  const plan = useContext(AiPlanContext);
+  const scope = useTermScope();
+  return useMemo(() => plan && scope ? {
+    ...plan,
+    pending: plan.pending.filter((item) => scope.includes(item.sourceCourseId)),
+    undated: plan.undated.filter((item) => scope.includes(item.sourceCourseId)),
+  } : plan, [plan, scope]);
 }
 
 /** A free model serves one request at a time; a short pause between them keeps from tripping it. */
@@ -107,7 +113,8 @@ export function AiPlanProvider({
   fetchImpl?: (input: string, init: RequestInit) => Promise<Response>;
   wait?: (ms: number) => Promise<void>;
 }) {
-  const { announcements, addCustomEvents, locale } = useCalendar();
+  const { announcements, addCustomEvents, locale, scope } = useCalendar();
+  const scopeRef = useRef(scope);
   const [state, setState] = useState<PlanState>(EMPTY_PLAN_STATE);
   const [undated, setUndated] = useState<UndatedTodo[]>([]);
   const [status, setStatus] = useState<PlanStatus>({ phase: "idle", problem: null });
@@ -150,7 +157,8 @@ export function AiPlanProvider({
 
   useEffect(() => {
     announcementsRef.current = announcements;
-  }, [announcements]);
+    scopeRef.current = scope;
+  }, [announcements, scope]);
 
   useEffect(() => {
     if (localeRef.current !== locale) {
@@ -247,6 +255,7 @@ export function AiPlanProvider({
     if (store && index && files) {
       const byKey = new Map(files.map((file) => [file.key, file]));
       for (const course of index.courses) {
+        if (!scopeRef.current.includes(course.id)) continue;
         if (!active()) return null;
         const picks = pickSyllabusFiles(course, byKey);
         const key = syllabusKey(course.id);
@@ -260,6 +269,7 @@ export function AiPlanProvider({
         if (picks.length === 0) continue;
         if (!needsReading(stateRef.current, key, signature)) continue;
         const stillCurrent = async () => {
+          if (!scopeRef.current.includes(course.id)) return false;
           const currentIndex = await store!.getIndex();
           const currentCourse = currentIndex?.courses.find((entry) => entry.id === course.id);
           if (!currentCourse || !active()) return false;
@@ -308,7 +318,7 @@ export function AiPlanProvider({
         commit((current) =>
           markRead(
             setSummary(
-              addFound(current, outcome.items, { course: course.code, from: "syllabus", fromLabel: () => fromLabel, foundAt: at }),
+              addFound(current, outcome.items, { course: course.code, sourceCourseId: course.id, from: "syllabus", fromLabel: () => fromLabel, foundAt: at }),
               course.id,
               outcome.summary ? { text: outcome.summary, files: fromLabel, locale: language, provider: outcome.provider, at } : null,
             ),
@@ -345,6 +355,7 @@ export function AiPlanProvider({
           (next, id, index) => markRead(next, announcementKey(id), batch.signatures[index]),
           addFound(supersede(current, batch.ids), outcome.items, {
             course: batch.course,
+            sourceCourseId: announcementsRef.current.find((row) => row.id === batch.ids[0])?.sourceCourseId,
             from: "announcement",
             fromLabel: (item) => (item.source ? batch.announcements[item.source - 1]?.title ?? "" : ""),
             announcementId: (item) => (item.source ? batch.ids[item.source - 1] ?? null : null),
@@ -508,9 +519,9 @@ export function AiPlanProvider({
     removeUndated: (id) => {
       try { commitUndated((current) => current.filter((todo) => todo.id !== id)); } catch { /* shown beside the list */ }
     },
-    addUndated: ({ title, course, note }) => {
+    addUndated: ({ title, course, note, sourceCourseId }) => {
       const id = `announcement-${crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
-      commitUndated((current) => [...current, { id, title, course, note, done: false, addedAt: new Date().toISOString() }]);
+      commitUndated((current) => [...current, { id, title, course, note, sourceCourseId, done: false, addedAt: new Date().toISOString() }]);
       return id;
     },
   };

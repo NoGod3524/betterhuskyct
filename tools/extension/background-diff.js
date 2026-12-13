@@ -66,6 +66,7 @@ export function mergeBackgroundSnapshot(previous, incoming) {
     feeds: events.length ? [{ name: "HuskyCT to-do", courseId: null, importedAt: incoming.at, events }] : [],
     announcements, doneByHuskyct: { ...(previous?.tasks?.doneByHuskyct || {}), ...(incoming.tasks.doneByHuskyct || {}) },
     courseColors: { ...(previous?.tasks?.courseColors || {}), ...(incoming.tasks.courseColors || {}) },
+    courseTerms: { ...(previous?.tasks?.courseTerms || {}), ...(incoming.tasks.courseTerms || {}) },
   }, grades: mergeCourses("grades", "grades"), materials: mergeCourses("materials", "files") };
 }
 
@@ -77,8 +78,8 @@ export function diffBackgroundSnapshot(previous, incoming, pending, now = new Da
   const snapshot = mergeBackgroundSnapshot(previous, incoming);
   const current = parseChanges(JSON.stringify(pending || { version: 1, entries: [], baselines: [] }), now);
   const baselines = new Set(current.baselines), added = [];
-  const push = (kind, parts, title, courseCode, ref, detail) => added.push({ id: createChangeId(kind, ...parts), at: now.toISOString(), kind,
-    title, courseCode: courseCode || null, ref, ...(detail ? { detail } : {}), read: false });
+  const push = (kind, parts, title, courseCode, ref, detail, sourceCourseId) => added.push({ id: createChangeId(kind, ...parts), at: now.toISOString(), kind,
+    title, courseCode: courseCode || null, ref, ...(detail ? { detail } : {}), ...(sourceCourseId ? { sourceCourseId } : {}), read: false });
   const beforeTasks = tasks(previous), afterTasks = tasks(snapshot);
   const byUid = (items) => {
     const groups = new Map();
@@ -91,13 +92,13 @@ export function diffBackgroundSnapshot(previous, incoming, pending, now = new Da
     if (!incomingUids.has(uid)) continue;
     const task = group[0], old = oldTasks.get(uid), scope = taskScope(task);
     if (!old && (current.baselines.includes(scope) || oldScopes.has(scope))) {
-      push("deadline-added", [uid, task.start, incoming.tasks.exportedAt], task.title, task.course, { page: "/tasks", id: task.id }, { to: date(task) });
+      push("deadline-added", [uid, task.start, incoming.tasks.exportedAt], task.title, task.course, { page: "/tasks", id: task.id }, { to: date(task) }, task.sourceCourseId);
     } else if (old?.length === 1 && group.length === 1 && old[0].id !== task.id) {
       push("deadline-moved", [uid, old[0].start, task.start, incoming.tasks.exportedAt], task.title, task.course,
-        { page: "/tasks", id: task.id }, { from: date(old[0]), to: date(task) });
+        { page: "/tasks", id: task.id }, { from: date(old[0]), to: date(task) }, task.sourceCourseId);
     }
     if (incoming.tasks.doneByHuskyct?.[task.id] && !beforeTasks.some((entry) => taskUid(entry) === uid && previous?.tasks?.doneByHuskyct?.[entry.id]) &&
-      (current.baselines.includes(scope) || oldScopes.has(scope))) push("done-by-huskyct", [uid], task.title, task.course, { page: "/tasks", id: task.id });
+      (current.baselines.includes(scope) || oldScopes.has(scope))) push("done-by-huskyct", [uid], task.title, task.course, { page: "/tasks", id: task.id }, null, task.sourceCourseId);
     baselines.add(scope);
   }
   const oldAnnouncements = new Map(list(previous?.tasks?.announcements).map((item) => [item.id, item]));
@@ -107,7 +108,7 @@ export function diffBackgroundSnapshot(previous, incoming, pending, now = new Da
     const old = oldAnnouncements.get(item.id), scope = announcementScope(item);
     const kind = old ? "announcement-edited" : "announcement-new";
     if (old ? old.title !== item.title || old.body !== item.body : current.baselines.includes(scope) || oldAnnouncementScopes.has(scope)) {
-      push(kind, [item.id, incoming.tasks.exportedAt], item.title, item.courseCode, { page: "/announcements", id: item.id });
+      push(kind, [item.id, incoming.tasks.exportedAt], item.title, item.courseCode, { page: "/announcements", id: item.id }, null, item.sourceCourseId);
     }
     baselines.add(scope);
   }
@@ -118,7 +119,7 @@ export function diffBackgroundSnapshot(previous, incoming, pending, now = new Da
       if (counted(item) && from !== to) push("grade", [course.id, item.id, from, to,
         course.observedAt || snapshot.grades.takenAt, old.observedAt || previous.grades.takenAt], item.title, course.code,
         { page: "/grades", id: item.id }, { ...(from ? { from } : {}), to });
-      if (done(item) && !done(was)) push("done-by-huskyct", [`huskyct-todo-${encodeURIComponent(item.id)}`], item.title, course.code, { page: "/tasks" });
+      if (done(item) && !done(was)) push("done-by-huskyct", [`huskyct-todo-${encodeURIComponent(item.id)}`], item.title, course.code, { page: "/tasks" }, null, course.id);
     }
     baselines.add("grades:" + course.id);
   }

@@ -33,7 +33,7 @@ export const BACKUP_GROUPS = [
   { id: "announcements", keys: ["huskypilot.announcements.v1", "huskypilot.announcementActions.v1", "huskypilot.announcementVersions.v1", "huskypilot.seen.announcements.v1", "huskypilot.seen.files.v1"] },
   { id: "grades", keys: ["huskypilot.grades.v1"] },
   { id: "changes", keys: [CHANGES_KEY] },
-  { id: "courses", keys: ["huskypilot.courses.v1", "huskypilot.courseLabel.v1", "huskypilot.courseColors.v1"] },
+  { id: "courses", keys: ["huskypilot.courses.v1", "huskypilot.courseLabel.v1", "huskypilot.courseColors.v1", "huskypilot.terms.v1"] },
   { id: "ai", keys: ["huskypilot.aiPlan.v1", "huskypilot.aiPlanData.v1", "huskypilot.summaryModel.v1"] },
   { id: "settings", keys: ["huskypilot.locale.v1", "huskypilot.theme.v1", "huskypilot.materials.open.v1", "huskypilot.syncStatus.v1", "huskypilot.moves.v1"] },
 ] as const;

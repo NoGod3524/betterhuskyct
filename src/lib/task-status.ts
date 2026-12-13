@@ -75,11 +75,13 @@ export function autoDoneTasks(
   tasks: CalendarTask[],
   grades: GradesSnapshot | null,
   codeOf: (task: CalendarTask) => string | null,
+  active: (id: string) => boolean = () => true,
 ): Map<string, DoneReason> {
   const done = new Map<string, DoneReason>();
   if (!grades) return done;
 
   const byCourse = new Map<string, Map<string, TitleState>>();
+  const byId = new Map<string, Map<string, TitleState>>();
   const everywhere = new Map<string, TitleState>();
   const note = (map: Map<string, TitleState>, title: string, reason: DoneReason | null) => {
     const state = map.get(title) ?? { rows: 0, done: 0, reason: "submitted" as DoneReason };
@@ -92,7 +94,10 @@ export function autoDoneTasks(
   };
 
   for (const course of grades.courses) {
-    // Two courses can share a code (a lecture and its lab): they are one course here.
+    // A course code can be reused across terms. Only legacy tasks need a code-based match.
+    const exact = new Map<string, TitleState>();
+    byId.set(course.id, exact);
+    const visible = active(course.id);
     const code = course.code ? normalizeCode(course.code) : null;
     const titles = code ? (byCourse.get(code) ?? new Map<string, TitleState>()) : null;
     if (code && titles) byCourse.set(code, titles);
@@ -100,6 +105,8 @@ export function autoDoneTasks(
       const title = normalizeTitle(item.title);
       if (!title) continue;
       const reason = doneReasonOf(item);
+      note(exact, title, reason);
+      if (!visible) continue;
       if (titles) note(titles, title, reason);
       note(everywhere, title, reason);
     }
@@ -111,7 +118,8 @@ export function autoDoneTasks(
     const title = normalizeTitle(task.title);
     if (!title) continue;
     const code = codeOf(task);
-    const reason = code ? allDone(byCourse.get(normalizeCode(code))?.get(title)) : allDone(everywhere.get(title));
+    const reason = task.sourceCourseId ? allDone(byId.get(task.sourceCourseId)?.get(title))
+      : code ? allDone(byCourse.get(normalizeCode(code))?.get(title)) : allDone(everywhere.get(title));
     if (reason) done.set(task.id, reason);
   }
   return done;

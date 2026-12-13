@@ -6,7 +6,6 @@ import {
 } from "./courses.ts";
 import type { CalendarTask } from "./calendar-types.ts";
 import {
-  MAX_ANNOUNCEMENTS,
   sortAnnouncements,
   type Announcement,
 } from "./announcements.ts";
@@ -198,7 +197,7 @@ function mergeAnnouncements(
   }
 
   return {
-    announcements: sortAnnouncements([...byId.values()]).slice(0, MAX_ANNOUNCEMENTS),
+    announcements: sortAnnouncements([...byId.values()]),
     addedAnnouncements,
   };
 }

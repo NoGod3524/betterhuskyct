@@ -12,6 +12,7 @@ import {
 } from "@/lib/completion-storage";
 import { isCustomEventId, restoreCustomEvents } from "@/lib/custom-events";
 import type { GradesSnapshot } from "@/lib/grades";
+import type { TermScope } from "@/lib/terms";
 import { GRADES_CHANGED, openGradesStore } from "@/lib/grades-store";
 import { t, type Locale } from "@/lib/i18n";
 import { ticksForTasks, type Subscription } from "@/lib/subscriptions";
@@ -52,6 +53,7 @@ export function restoreCustomTicks(): string[] {
  */
 export function useTaskStatus({
   tasks,
+  scope,
   courseCodeFor,
   catalogueReady,
   source,
@@ -60,6 +62,7 @@ export function useTaskStatus({
   setError,
 }: {
   tasks: CalendarTask[];
+  scope: TermScope;
   courseCodeFor: (task: CalendarTask) => string | null;
   catalogueReady: boolean;
   source: CompletionSource;
@@ -104,11 +107,11 @@ export function useTaskStatus({
   // What HuskyCT said on another device (a phone has no gradebook of its own), added to what this
   // device reads from its own. Only ever adds: see `mergeDone`.
   const doneFromGrades = useMemo(
-    () => autoDoneTasks(tasks, grades, courseCodeFor),
+    () => autoDoneTasks(tasks, grades, courseCodeFor, scope.includes),
     // The catalogue arriving can change which course a task shows, though `courseCodeFor` does
     // not change with it, so it is a dependency here on its own account.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tasks, grades, courseCodeFor, catalogueReady],
+    [tasks, grades, courseCodeFor, catalogueReady, scope],
   );
   const autoDone = useMemo(() => mergeDone(doneFromGrades, syncedDone), [doneFromGrades, syncedDone]);
   const doneLabelMap = useMemo(() => doneLabels(completedIds, autoDone, reopened), [completedIds, autoDone, reopened]);
@@ -165,7 +168,7 @@ export function useTaskStatus({
     setCompletedIds,
     setReopened,
     setSyncedDone,
-    hasGrades: grades !== null,
+    hasGrades: grades !== null && (!grades.courses.length || grades.courses.some((course) => scope.includes(course.id))),
     doneIds,
     doneLabelFor: (taskId: string) => doneLabelMap.get(taskId) ?? null,
     toggleTaskCompletion,

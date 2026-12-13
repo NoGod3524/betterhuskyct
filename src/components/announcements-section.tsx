@@ -82,7 +82,7 @@ export function AnnouncementsSection({
   /** On a course's page: only that course, with no heading or course list of its own. */
   course?: string | null;
 }) {
-  const { locale, announcements: saved, courses, clearAnnouncements, courseColorFor, calendarReady, isImported, now: clock } = useCalendar();
+  const { locale, announcements: saved, courses, clearAnnouncements, courseColorFor, calendarReady, isImported, now: clock, scope } = useCalendar();
   // Before the first sync, examples show what this page is for; nothing about them is stored.
   const demo = calendarReady && !isImported && saved.length === 0;
   const announcements = useMemo(() => (demo ? createDemoAnnouncements(clock) : saved), [demo, saved, clock]);
@@ -152,7 +152,7 @@ export function AnnouncementsSection({
     onlyActions: applyFilters(byCourse, { ...NO_FILTERS, onlyActions: true }, filterContext).length,
     onlyChanged: applyFilters(byCourse, { ...NO_FILTERS, onlyChanged: true }, filterContext).length,
   };
-  const courseIds = huskyctCourseIds(readGradesRaw());
+  const courseIds = huskyctCourseIds(readGradesRaw(), scope.includes);
 
   /**
    * Which courses actually have something, so the filter never offers a course
@@ -364,7 +364,7 @@ export function AnnouncementsSection({
 
                     <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--muted)]">
                       {demo ? null : (
-                        <a href={originalUrl(entry.courseCode, courseIds)} target="_blank" rel="noopener noreferrer" className="tap-link font-semibold text-[var(--link)] hover:underline">
+                        <a href={originalUrl(entry.courseCode, courseIds, entry.sourceCourseId)} target="_blank" rel="noopener noreferrer" className="tap-link font-semibold text-[var(--link)] hover:underline">
                           {t(locale, "ann.openOriginal")}
                         </a>
                       )}

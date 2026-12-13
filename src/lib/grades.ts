@@ -267,7 +267,7 @@ export type GradesStore = {
   /** Adopt the extension's own history without inventing an app-side score transition. */
   receiveBackground?(incoming: GradesSnapshot, history: ChangesStore, report?: ReadReport): Promise<void>;
   /** Clear the latest reading's badges without writing a page's older snapshot back. */
-  markSeen?(): Promise<void>;
+  markSeen?(courseIds?: ReadonlySet<string>): Promise<void>;
 };
 
 /**
@@ -375,10 +375,10 @@ export function mergeGrades(current: GradesSnapshot | null, incoming: GradesSnap
 }
 
 /** The same grades with every change marked seen. */
-export function markChangesSeen(snapshot: GradesSnapshot): GradesSnapshot {
+export function markChangesSeen(snapshot: GradesSnapshot, courseIds?: ReadonlySet<string>): GradesSnapshot {
   const { changes, ...rest } = snapshot;
-  void changes;
-  return rest;
+  const remaining = courseIds && changes?.filter((change) => !courseIds.has(change.courseId));
+  return remaining?.length ? { ...rest, changes: remaining } : rest;
 }
 
 // --- receiving from the helper ------------------------------------------------------

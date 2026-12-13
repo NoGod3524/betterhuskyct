@@ -31,6 +31,7 @@ const MAX_PENDING = 400;
 export type SuggestionSource = "syllabus" | "announcement";
 
 export type Suggestion = PlanItem & {
+  sourceCourseId?: string;
   id: string;
   course: string | null;
   from: SuggestionSource;
@@ -146,6 +147,7 @@ function parseSuggestion(value: unknown): Suggestion | null {
     fromLabel: typeof fromLabel === "string" ? fromLabel : "",
     foundAt: typeof foundAt === "string" ? foundAt : new Date(0).toISOString(),
     ...(typeof value.announcementId === "string" ? { announcementId: value.announcementId } : {}),
+    ...(typeof value.sourceCourseId === "string" && /^_\d+_\d+$/.test(value.sourceCourseId) ? { sourceCourseId: value.sourceCourseId } : {}),
   };
 }
 
@@ -314,7 +316,7 @@ export function tidyPending(pending: Suggestion[]): Suggestion[] {
     if (pending.some((other) => datedElsewhere(suggestion, other))) continue;
     const twin = kept.findIndex((other) => sameDayOff(suggestion, other));
     if (twin >= 0) {
-      if (kept[twin].course !== suggestion.course) kept[twin] = { ...kept[twin], course: null };
+      if (kept[twin].course !== suggestion.course) kept[twin] = { ...kept[twin], course: null, sourceCourseId: undefined };
       continue;
     }
     kept.push(suggestion);
@@ -338,6 +340,7 @@ export function addFound(
     foundAt: string;
     /** Which announcement an item came from, when it came from one. */
     announcementId?: (item: PlanItem) => string | null;
+    sourceCourseId?: string;
   },
 ): PlanState {
   const known = new Set([...state.pending.map((suggestion) => suggestion.id), ...Object.keys(state.decided)]);
@@ -352,7 +355,7 @@ export function addFound(
     if (offered.some((other) => sameDayOff(candidate, other))) {
       // Another course's break too: the one waiting belongs to no single course.
       pending = pending.map((other) =>
-        sameDayOff(candidate, other) && other.course !== meta.course ? { ...other, course: null } : other,
+        sameDayOff(candidate, other) && other.course !== meta.course ? { ...other, course: null, sourceCourseId: undefined } : other,
       );
       changed = true;
       continue;
@@ -363,7 +366,9 @@ export function addFound(
     const announcementId = meta.announcementId?.(item) ?? null;
     pending = [
       ...pending,
-      { ...item, id, course: meta.course, from: meta.from, fromLabel: meta.fromLabel(item), foundAt: meta.foundAt, ...(announcementId ? { announcementId } : {}) },
+      { ...item, id, course: meta.course, from: meta.from, fromLabel: meta.fromLabel(item), foundAt: meta.foundAt,
+        ...(meta.sourceCourseId && /^_\d+_\d+$/.test(meta.sourceCourseId) ? { sourceCourseId: meta.sourceCourseId } : {}),
+        ...(announcementId ? { announcementId } : {}) },
     ];
     offered.push(candidate);
     changed = true;
@@ -469,13 +474,15 @@ export function announcementBatches(announcements: Announcement[], state: PlanSt
   for (const announcement of announcements) {
     if (!needsReading(state, announcementKey(announcement.id), announcementSignature(announcement))) continue;
     if (Date.parse(announcement.announced) < since) continue;
-    const list = byCourse.get(announcement.courseCode) ?? [];
+    const key = announcement.sourceCourseId ?? announcement.courseCode;
+    const list = byCourse.get(key) ?? [];
     list.push(announcement);
-    byCourse.set(announcement.courseCode, list);
+    byCourse.set(key, list);
   }
 
   const batches: AnnouncementBatch[] = [];
-  for (const [course, list] of byCourse) {
+  for (const list of byCourse.values()) {
+    const course = list[0].courseCode;
     list.sort((left, right) => (left.announced < right.announced ? 1 : left.announced > right.announced ? -1 : 0));
     let batch: AnnouncementBatch = { course, ids: [], signatures: [], announcements: [] };
     let characters = 0;

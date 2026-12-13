@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   ANNOUNCEMENTS_STORAGE_KEY,
   MAX_ANNOUNCEMENT_BODY,
+  MAX_ANNOUNCEMENTS,
   computeAnnouncementId,
   isAnnouncement,
   parseAnnouncementCandidates,
@@ -178,6 +179,19 @@ test("source identity survives storage and a real sync round trip, with edits me
   assert.equal(merged.announcements[0].body, changed.body);
   const versions = recordVersions(recordVersions({}, [first], NOW), merged.announcements, new Date("2026-10-02T00:00:00Z"));
   assert.deepEqual(versions[first.id].map((version) => version.body), [first.body, changed.body]);
+});
+
+test("a new term can fill a delivery without evicting older announcements from local history", () => {
+  const [saved] = parseAnnouncementCandidates([candidate({ sourceId: "_9_1", sourceCourseId: "_1_1" })], NOW);
+  const items = Array.from({ length: MAX_ANNOUNCEMENTS + 1 }, (_, i) => ({
+    ...saved, id: "new-" + i, sourceCourseId: "_2_1", sourceId: "_" + i + "_1",
+  }));
+  const payload = buildSyncPayload({ feeds: [], completedIds: [], courses: EMPTY_COURSE_BOOK, announcements: items });
+  assert.equal(payload.announcements.length, MAX_ANNOUNCEMENTS);
+  const merged = mergeSyncPayload({ courses: EMPTY_COURSE_BOOK, completedIds: new Set(), subscriptions: [], announcements: [saved] }, payload);
+  const restored = parseStoredAnnouncements(serializeAnnouncements(merged.announcements))!;
+  assert.equal(restored.length, MAX_ANNOUNCEMENTS + 1);
+  assert.ok(restored.some((row) => row.id === saved.id));
 });
 
 test("a row with no title is dropped, because a title is the whole announcement", () => {

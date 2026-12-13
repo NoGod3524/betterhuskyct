@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import test from "node:test";
 import { parseStoredSubscriptions } from "../src/lib/subscriptions.ts";
+import { TERMS_KEY, parseTerms } from "../src/lib/terms.ts";
 import {
   EMPTY_PLAN_STATE,
   PLAN_DATA_KEY,
@@ -53,6 +54,21 @@ function filled() {
   storage.map.set("other.app", "{}");
   return storage;
 }
+
+test("term archives round-trip and an older backup cannot reverse a local restore", () => {
+  const source = new MemoryStorage();
+  const target = new MemoryStorage();
+  const original = { version: 1, courses: { _1_1: "1268" }, archived: { "1268": true } };
+  source.setItem(TERMS_KEY, JSON.stringify(original));
+  const backup = createBackup(source, NOW, "3.4.0");
+  target.setItem(TERMS_KEY, JSON.stringify({ version: 1, courses: { _2_1: "1271" }, archived: { "1268": false } }));
+  assert.deepEqual(restoreBackup(target, backup, "merge"), { ok: true });
+  assert.deepEqual(parseTerms(target.getItem(TERMS_KEY)), {
+    version: 1, courses: { _1_1: "1268", _2_1: "1271" }, archived: { "1268": false },
+  });
+  assert.deepEqual(restoreBackup(target, backup, "replace"), { ok: true });
+  assert.deepEqual(parseTerms(target.getItem(TERMS_KEY)), original);
+});
 
 test("a backup holds this app's values and nothing else, and reads back as it was", () => {
   const backup = createBackup(filled(), NOW, "1.34.1");

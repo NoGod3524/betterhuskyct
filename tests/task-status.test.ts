@@ -45,6 +45,18 @@ const task = (id: string, title: string, patch: Partial<CalendarTask> = {}): Cal
 
 const codeOf = (t: CalendarTask) => t.course;
 
+test("a retake never borrows the previous semester's grade, even before archiving", () => {
+  const code = "CSE 1010";
+  const grades = snapshot(course("_1_1", code, [graded("a", "Homework 1")]));
+  const tasks = ["_1_1", "_2_1", undefined].map((sourceCourseId, index) =>
+    task(String(index), "Homework 1", { course: code, sourceCourseId }));
+  assert.deepEqual([...autoDoneTasks(tasks, grades, codeOf).keys()], ["0", "2"]);
+  assert.deepEqual([...autoDoneTasks(tasks, grades, codeOf, (id) => id !== "_1_1").keys()], ["0"]);
+  const later = new Date("2027-03-01T12:00:00Z");
+  assert.equal(buildTodo(tasks, new Set(), later).openCount, 0);
+  assert.equal(buildTodo(tasks, new Set(), later, true).openCount, 3);
+});
+
 // --- the words -------------------------------------------------------------------------------
 
 test("titles that two systems spell differently are one title", () => {

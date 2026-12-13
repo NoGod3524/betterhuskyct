@@ -3,6 +3,7 @@
 import { Check, X } from "lucide-react";
 
 import { useAiPlan } from "@/components/ai-plan-provider";
+import { courseKey } from "@/lib/course-key";
 import { t, type Locale } from "@/lib/i18n";
 import { sortUndatedTodos } from "@/lib/undated-todos";
 
@@ -14,7 +15,7 @@ import { sortUndatedTodos } from "@/lib/undated-todos";
 export function UndatedTodoList({ locale, course }: { locale: Locale; course: string | null }) {
   const plan = useAiPlan();
   if (!plan) return null;
-  const todos = sortUndatedTodos(plan.undated).filter((todo) => !course || todo.course === course);
+  const todos = sortUndatedTodos(plan.undated).filter((todo) => !course || courseKey(todo.course) === courseKey(course));
   if (todos.length === 0) return null;
   const open = todos.filter((todo) => !todo.done).length;
 
