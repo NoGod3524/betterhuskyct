@@ -114,8 +114,6 @@ async function mountTodo(options: { grades?: GradesSnapshot | null; extra?: Even
     },
     text: () => container.textContent ?? "",
     button: (label: string) => [...container.querySelectorAll("button")].find((b) => (b.textContent ?? "").includes(label)),
-    /** The last button with that label: the course filter comes after the overview's own course chips. */
-    lastButton: (label: string) => [...container.querySelectorAll("button")].filter((b) => (b.textContent ?? "").includes(label)).at(-1),
     checkbox: (title: string) =>
       [...container.querySelectorAll("input[type=checkbox]")].find((i) => (i.getAttribute("aria-label") ?? "").includes(title)) as unknown as HTMLInputElement,
     click: (el: unknown) => act(async () => (el as HTMLElement).click()),
@@ -223,6 +221,39 @@ test("the card opens its own section and withdraws ambiguous links when grades a
   } finally {
     await view.unmount();
   }
+});
+
+test("seven day buttons filter the main cards once and combine with a course in either order", async () => {
+  const view = await mountTodo({ grades: GRADES, extra: [
+    { id: "lab", title: "Lab report", course: "SOCI 1501", start: inDays(4, 15) },
+  ] });
+  try {
+    const buttons = () => [...view.container.querySelectorAll('[role="group"][aria-label="Due in the next 7 days"] button')];
+    const titles = () => [...view.container.querySelectorAll("article input[type=checkbox]")].map((box) => box.getAttribute("aria-label"));
+    assert.equal(buttons().length, 7);
+    assert.ok(buttons()[4].getAttribute("aria-label")?.includes("2 due"));
+    await view.click(buttons()[4]);
+    assert.equal(buttons()[4].getAttribute("aria-pressed"), "true");
+    assert.equal(titles().length, 2);
+    assert.ok(view.checkbox("Lab report") && view.checkbox("Section 4.3 Homework"));
+    assert.ok(!view.checkbox("Reading response") && !view.checkbox("Essay draft"));
+    await view.click(view.button("SOCI 1501"));
+    assert.equal(titles().length, 1);
+    assert.ok(view.checkbox("Lab report"));
+    assert.ok(buttons()[4].getAttribute("aria-label")?.includes("1 due"));
+    await view.click(buttons()[4]);
+    assert.ok(view.checkbox("Reading response") && view.checkbox("Essay draft"));
+    assert.ok(!view.checkbox("Section 4.3 Homework"));
+    await view.click(buttons()[5]);
+    assert.equal(titles().length, 1);
+    assert.ok(view.checkbox("Essay draft"));
+    await view.click(view.checkbox("Essay draft"));
+    assert.equal(titles().length, 0);
+    assert.ok(buttons()[5].getAttribute("aria-label")?.includes("0 due"));
+    assert.ok(view.text().includes("No open tasks due on this day."));
+    await view.click(buttons()[5]);
+    assert.ok(view.checkbox("Reading response"));
+  } finally { await view.unmount(); }
 });
 
 test("work HuskyCT says is handed in or graded is done, and the rest is still to do", async () => {
@@ -352,7 +383,7 @@ test("grades that arrive while the page is open tick the work without a reload",
 test("the course filter narrows the list to one course", async () => {
   const view = await mountTodo({ grades: GRADES });
 
-  await view.click(view.lastButton("SOCI 1501"));
+  await view.click(view.button("SOCI 1501"));
 
   assert.ok(view.text().includes("Essay draft"));
   assert.ok(!view.text().includes("Section 4.3 Homework"));

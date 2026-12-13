@@ -6,7 +6,9 @@ import { applyFilters, huskyctCourseIds, isFiltering, NO_FILTERS, originalUrl } 
 import { isKeySentence, mentionsAttachment, segmentsOf } from "../src/lib/announcement-text.ts";
 import { draftFrom, todoFrom } from "../src/lib/announcement-todo.ts";
 import type { CalendarTask } from "../src/lib/calendar-types.ts";
-import { buildOverview } from "../src/lib/task-overview.ts";
+import { buildTodo } from "../src/lib/todo.ts";
+import { localDay } from "../src/lib/date-utils.ts";
+import { dueWeek } from "../src/lib/task-overview.ts";
 
 // --- the to-do a form makes ----------------------------------------------------------------------------
 
@@ -104,9 +106,7 @@ const task = (id: string, title: string, dayOffset: number, hour: number | null,
   const start = new Date(2026, 9, 10 + dayOffset, hour ?? 0);
   return { id, title, course: null, start: start.toISOString(), dateKey: null, end: null, allDay: hour === null, location: null, ...extra };
 };
-const code = (entry: CalendarTask) => (entry.id.startsWith("s") ? "STAT 1000Q" : entry.id.startsWith("m") ? "MATH 1070Q" : null);
-
-test("the overview counts what is open: the next seven days by day and by course, what is overdue, and what has no day", () => {
+test("seven local days keep the open list's order and exclude overdue, later, completed and class rows", () => {
   const now = new Date(2026, 9, 10, 12, 0);
   const tasks = [
     task("s1", "Quiz", 0, 15),
@@ -119,20 +119,26 @@ test("the overview counts what is open: the next seven days by day and by course
     task("done", "Done", 1, 9),
     task("lec", "Lecture", 1, 9, { kind: "class" }),
   ];
-  const undated = [{ id: "u1", title: "Buy book", course: null, done: false }, { id: "u2", title: "Done thing", course: null, done: true }];
-  const overview = buildOverview(tasks, new Set(["done"]), undated, now, code);
-
-  assert.deepEqual(overview.next7.map((e) => e.id), ["s1", "s2", "m1", "x1"]);
-  assert.deepEqual(overview.overdue.map((e) => e.id), ["late", "today-gone"]);
-  assert.deepEqual(overview.undated.map((e) => e.id), ["u1"]);
-  assert.deepEqual(overview.byDay.map((d) => [d.day, d.entries.length]), [["2026-10-10", 2], ["2026-10-11", 0], ["2026-10-12", 0], ["2026-10-13", 1], ["2026-10-14", 0], ["2026-10-15", 0], ["2026-10-16", 1]]);
-  assert.deepEqual(overview.byCourse.map((c) => [c.course, c.entries.length]), [["STAT 1000Q", 2], ["MATH 1070Q", 1], [null, 1]]);
+  const todo = buildTodo(tasks, new Set(["done"]), now);
+  const days = dueWeek(todo.open, now);
+  assert.deepEqual(days.map((d) => [d.key, d.tasks.map((row) => row.id)]), [
+    ["2026-10-10", ["s1", "s2"]], ["2026-10-11", []], ["2026-10-12", []],
+    ["2026-10-13", ["m1"]], ["2026-10-14", []], ["2026-10-15", []], ["2026-10-16", ["x1"]],
+  ]);
+  assert.deepEqual(todo.open.overdue.map((row) => row.id), ["late", "today-gone"]);
+  assert.deepEqual(todo.open.later.map((row) => row.id), ["far"]);
 });
 
-test("an all-day item due today is not overdue until the day is over, and every count is a count of items", () => {
-  const now = new Date(2026, 9, 10, 23, 30);
-  const overview = buildOverview([task("a", "All day", 0, null)], new Set(), [], now, () => null);
-  assert.equal(overview.overdue.length, 0);
-  assert.equal(overview.next7.length, 1);
-  assert.equal(buildOverview([], new Set(), [], now, () => null).next7.length, 0);
+test("an all-day item stays on its local date through midnight and daylight saving changes", () => {
+  for (const [month, date] of [[2, 8], [8, 27], [10, 1]]) {
+    const now = new Date(2026, month, date, 23, 30);
+    const key = localDay(now);
+    const item = task("a", "All day", 0, null, { dateKey: key, start: key + "T00:00:00.000Z" });
+    const days = dueWeek(buildTodo([item], new Set(), now).open, now);
+    assert.equal(new Set(days.map((day) => day.key)).size, 7);
+    assert.equal(days[0].tasks[0].id, "a");
+    assert.equal(days[6].key, localDay(new Date(2026, month, date + 6)));
+    const next = new Date(2026, month, date + 1);
+    assert.ok(dueWeek(buildTodo([item], new Set(), next).open, next).every((day) => !day.tasks.length));
+  }
 });
