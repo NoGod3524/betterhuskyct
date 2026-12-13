@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import test from "node:test";
 import { parseStoredSubscriptions } from "../src/lib/subscriptions.ts";
+import { SEEN_ANNOUNCEMENTS_KEY, SEEN_FILES_KEY, unseenAnnouncements, parseSeenFiles } from "../src/lib/seen.ts";
 import { TERMS_KEY, parseTerms } from "../src/lib/terms.ts";
 import {
   EMPTY_PLAN_STATE,
@@ -330,4 +331,21 @@ test("every key the app stores is either in the backup or a retired one, so a ne
   assert.ok(found.size >= 25, "found too few keys: " + found.size);
   for (const key of found) assert.ok(BACKUP_KEYS.includes(key) || retired.has(key), `${key} is stored but not in the backup`);
   for (const key of BACKUP_KEYS) assert.ok(found.has(key), `${key} is in the backup but nothing stores it`);
+});
+
+test("merging old visit markers and individual reads preserves both without advancing the local cutoff", () => {
+  const source = new MemoryStorage();
+  const target = new MemoryStorage();
+  const since = NOW.toISOString();
+  target.setItem(SEEN_ANNOUNCEMENTS_KEY, since);
+  target.setItem(SEEN_FILES_KEY, '["legacy"]');
+  source.setItem(SEEN_ANNOUNCEMENTS_KEY, JSON.stringify({ since: "2026-10-18T00:00:00Z", ids: ["read"] }));
+  source.setItem(SEEN_FILES_KEY, JSON.stringify({ keys: ["file-new:one"] }));
+  const backup = createBackup(source, NOW, "3.4.0");
+  for (let count = 0; count < 2; count++) {
+    assert.deepEqual(restoreBackup(target, backup, "merge"), { ok: true });
+    const list = ["read", "other"].map((id) => ({ id, announced: "2026-10-17T00:00:00Z" }));
+    assert.deepEqual([...unseenAnnouncements(list, target.getItem(SEEN_ANNOUNCEMENTS_KEY))], ["other"]);
+    assert.deepEqual(parseSeenFiles(target.getItem(SEEN_FILES_KEY)), ["legacy", "file-new:one"]);
+  }
 });

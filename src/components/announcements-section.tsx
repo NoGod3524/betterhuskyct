@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import { useAiPlan } from "@/components/ai-plan-provider";
 import { ruleActions } from "@/lib/announcement-plan";
@@ -11,7 +11,8 @@ import { AnnouncementSummary, type SummaryCourse } from "@/components/announceme
 import { useCalendar } from "@/components/calendar-provider";
 import { DemoNote } from "@/components/demo-note";
 import { useDecisions, useVersionStore } from "@/components/use-announcement-state";
-import { announceSeenChanged, useAnnouncementsSeenAt } from "@/components/use-seen";
+import { useChanges } from "@/components/use-changes";
+import { useSeenAnnouncementsRaw, useViewedAnnouncements } from "@/components/use-seen";
 import { chipStyle } from "@/lib/course-colors";
 import { dateFormatter, formatDate } from "@/lib/format-date";
 import { extractCandidates, type ActionKind } from "@/lib/announcement-actions";
@@ -23,7 +24,7 @@ import { MAX_ANNOUNCEMENT_BODY, postedTime, type Announcement } from "@/lib/anno
 import { normaliseCourseCode } from "@/lib/courses";
 import { createDemoAnnouncements } from "@/lib/demo-content";
 import { t, type Locale, type TranslationKey } from "@/lib/i18n";
-import { markAnnouncementsSeen, unseenAnnouncements } from "@/lib/seen";
+import { unseenAnnouncements } from "@/lib/seen";
 
 /**
  * A body is shown two lines deep, with a button for the rest once it is longer
@@ -100,17 +101,10 @@ export function AnnouncementsSection({
   const decisions = useDecisions();
   const planActions = useAiPlan()?.announcementActions;
 
-  // What arrived since the student last left this page is marked new while they are on it, and
-  // counted as seen when they leave.
-  const seenAt = useAnnouncementsSeenAt();
-  const unseen = useMemo(() => unseenAnnouncements(announcements, seenAt), [announcements, seenAt]);
-  useEffect(
-    () => () => {
-      markAnnouncementsSeen(window.localStorage, new Date());
-      announceSeenChanged();
-    },
-    [],
-  );
+  const { store: changes, ready: changesReady } = useChanges();
+  const reads = useSeenAnnouncementsRaw();
+  const unseen = useMemo(() => demo ? new Set<string>() : unseenAnnouncements(announcements, reads, changes.entries),
+    [demo, announcements, reads, changes.entries]);
 
   function toggleOpen(id: string) {
     setOpenIds((current) => {
@@ -172,6 +166,7 @@ export function AnnouncementsSection({
   }, [announcements, courseNameFor]);
 
   const shown = expanded ? visible : visible.slice(0, COLLAPSED_COUNT);
+  useViewedAnnouncements(demo || !changesReady ? null : announcements, shown, changes.entries);
 
   const dateFormat = useMemo(
     () =>

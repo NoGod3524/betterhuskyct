@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 
-import { CHANGES_CHANGED, CHANGES_KEY, parseChanges, saveChanges, type ChangeEntry } from "../src/lib/changes.ts";
+import { CHANGES_CHANGED, CHANGES_KEY, createChangeId, parseChanges, saveChanges, type ChangeEntry } from "../src/lib/changes.ts";
 import { LOCALE_STORAGE_KEY, t } from "../src/lib/i18n.ts";
+import { parseSeenFiles, SEEN_ANNOUNCEMENTS_KEY, SEEN_FILES_KEY, unseenAnnouncements } from "../src/lib/seen.ts";
 import { installDom } from "./support/dom.ts";
 
 const dom = installDom();
@@ -249,4 +250,60 @@ test("home preview also waits for local changes during server rendering", () => 
   assert.ok(!html.includes("Homework private-title"));
   assert.ok(!html.includes(t("en", "changes.emptyTitle")));
   assert.ok(!html.includes(t("en", "changes.allRead")));
+});
+
+test("Today reads one announcement and Changes reads the rest without advancing a shared cutoff", async () => {
+  const storage = window.localStorage;
+  storage.setItem(SEEN_ANNOUNCEMENTS_KEY, YESTERDAY);
+  storage.setItem(SEEN_FILES_KEY, '["kept"]');
+  const notices = ["one", "two", "unrelated"].map((id) => ({ id, announced: TODAY }));
+  const unread = () => [...unseenAnnouncements(notices, storage.getItem(SEEN_ANNOUNCEMENTS_KEY))];
+  const file = createChangeId("file-new", "id:_12_1", "folder:sheet");
+  seed([
+    entry("one", { kind: "announcement-new", ref: { page: "/announcements", id: "one" } }),
+    entry("two", { kind: "announcement-edited", ref: { page: "/announcements", id: "two" } }),
+    entry(file, { kind: "file-new", ref: { page: "/materials", id: "folder:sheet" } }),
+    entry("grade", { ref: { page: "/grades", id: "unrelated" } }),
+  ]);
+  const preview = await mount(true);
+  await preview.click(t("en", "changes.markReadLabel", { title: "Homework one" }));
+  await preview.unmount();
+  assert.deepEqual(unread(), ["two", "unrelated"]);
+  assert.equal(storage.getItem(SEEN_FILES_KEY), '["kept"]');
+  const changes = await mount();
+  await changes.click(t("en", "changes.markAllRead"));
+  await changes.unmount();
+  assert.deepEqual(unread(), ["unrelated"]);
+  assert.deepEqual(parseSeenFiles(storage.getItem(SEEN_FILES_KEY)), ["kept", file]);
+});
+
+test("a failed seen write rolls back Changes and earlier seen writes together", async () => {
+  const storage = window.localStorage;
+  storage.setItem(SEEN_ANNOUNCEMENTS_KEY, YESTERDAY);
+  seed([
+    entry("one", { kind: "announcement-new", ref: { page: "/announcements", id: "one" } }),
+    entry("file", { kind: "file-new", ref: { page: "/materials", id: "folder:sheet" } }),
+  ]);
+  const original = storage.getItem(CHANGES_KEY);
+  const view = await mount();
+  const descriptor = Object.getOwnPropertyDescriptor(window, "localStorage");
+  Object.defineProperty(window, "localStorage", { configurable: true, value: {
+    getItem: storage.getItem.bind(storage),
+    removeItem: storage.removeItem.bind(storage),
+    setItem(key: string, value: string) {
+      if (key === SEEN_FILES_KEY) throw new Error("Full");
+      storage.setItem(key, value);
+    },
+  } });
+  try {
+    await view.click(t("en", "changes.markAllRead"));
+    assert.equal(view.unread(), 2);
+    assert.equal(storage.getItem(CHANGES_KEY), original);
+    assert.equal(storage.getItem(SEEN_ANNOUNCEMENTS_KEY), YESTERDAY);
+    assert.equal(view.container.querySelector('[role="alert"]')?.textContent, t("en", "errors.saveFailed"));
+  } finally {
+    if (descriptor) Object.defineProperty(window, "localStorage", descriptor);
+    else Reflect.deleteProperty(window, "localStorage");
+    await view.unmount();
+  }
 });

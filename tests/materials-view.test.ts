@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
+import { CHANGES_KEY, createChangeId, parseChanges } from "../src/lib/changes.ts";
+import { parseSeenFiles, SEEN_FILES_KEY } from "../src/lib/seen.ts";
 import { t } from "../src/lib/i18n.ts";
 import { type MaterialsStore } from "../src/lib/materials.ts";
 import { installDom } from "./support/dom.ts";
@@ -54,7 +56,7 @@ async function seeded(): Promise<MaterialsStore> {
   return store;
 }
 
-async function render(store: MaterialsStore | null) {
+async function render(store: MaterialsStore | null, course?: string) {
   const container = window.document.createElement("div");
   window.document.body.appendChild(container);
   const root = createRoot(container as unknown as Element);
@@ -68,7 +70,7 @@ async function render(store: MaterialsStore | null) {
           Fragment,
           null,
           createElement(HelperDeliveries, { openMaterials: openStore, openGrades: async () => memoryGradesStore() }),
-          createElement(MaterialsSection, { openStore }),
+          createElement(MaterialsSection, { openStore, course }),
         ),
       }),
     ),
@@ -389,4 +391,32 @@ test("closing the folder picker without choosing leaves the page as it was", asy
   assert.ok(view.text().includes(t("en", "materials.exportPick")), "the hint about the Desktop was not shown");
   assert.ok(!view.text().includes(t("en", "materials.exportFailed")));
   await view.unmount();
+});
+
+test("a course visit reads rendered files, leaving closed folders and shared keys in other courses unread", async () => {
+  const storage = window.localStorage;
+  storage.clear();
+  const store = await seeded();
+  const index = (await store.getIndex())!;
+  const math = index.courses[0];
+  const other = { ...math, id: "_111_1", code: "STAT 1000Q", files: [math.files[1]] };
+  await store.putIndex({ ...index, courses: [math, other] });
+  const entries = [math, other].flatMap((course) => course.files.map((file) => ({
+    id: createChangeId("file-new", "id:" + course.id, file.key), at: new Date().toISOString(),
+    kind: "file-new", courseCode: course.code, title: file.title, ref: { page: "/materials", id: file.key }, read: false,
+  })));
+  storage.setItem(CHANGES_KEY, JSON.stringify({ version: 1, entries, baselines: [] }));
+  storage.setItem(SEEN_FILES_KEY, '["already-seen"]');
+  const view = await render(store, "MATH 1070Q");
+  assert.ok(view.text().includes("Syllabus.pdf") && !view.text().includes("Section 4.1 PDF.pdf"));
+  await view.unmount();
+  const saved = parseChanges(storage.getItem(CHANGES_KEY));
+  assert.deepEqual(saved.entries.filter((entry) => entry.read).map((entry) => entry.id), [entries[1].id]);
+  assert.deepEqual(parseSeenFiles(storage.getItem(SEEN_FILES_KEY)), ["already-seen", entries[1].id]);
+  const reopened = await render(store, "MATH 1070Q");
+  await reopened.click("Week 1 - Section 4.1");
+  await reopened.click("Week 1 - Section 4.1");
+  await reopened.unmount();
+  const remaining = parseChanges(storage.getItem(CHANGES_KEY)).entries.filter((row) => !row.read);
+  assert.deepEqual(remaining.map((entry) => entry.id), [entries[2].id]);
 });

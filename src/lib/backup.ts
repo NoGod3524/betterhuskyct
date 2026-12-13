@@ -7,6 +7,7 @@ import { MAX_SUBSCRIPTIONS, parseStoredSubscriptions, SUBSCRIPTIONS_STORAGE_KEY 
 import { detectMoves, findReceivingSubscription } from "./sync-merge.ts";
 import { moveOverlay, moveRecord, moveSet } from "./moved-deadlines.ts";
 import { parseEventOverlay } from "./event-overlay.ts";
+import { mergeSeenAnnouncements, mergeSeenFiles, SEEN_ANNOUNCEMENTS_KEY, SEEN_FILES_KEY } from "./seen.ts";
 import { CHANGES_KEY, mergeChangeStores, parseChanges } from "./changes.ts";
 import { COURSES_STORAGE_KEY, parseStoredCourseBook, sameCourse } from "./courses.ts";
 import { ANNOUNCEMENTS_STORAGE_KEY } from "./announcements.ts";
@@ -30,7 +31,7 @@ export const BACKUP_MAX_BYTES = 40 * 1024 * 1024;
 export const BACKUP_GROUPS = [
   { id: "tasks", keys: ["huskypilot.completedTasks.demo.v1", "huskypilot.completedTasks.imported.v1", "huskypilot.completedTasks.custom.v1", "huskypilot.reopened.v1", "huskypilot.syncedDone.v1"] },
   { id: "calendar", keys: ["huskypilot.subscriptions.v1", "huskypilot.customEvents.v1", "huskypilot.eventOverlay.v1", "huskypilot.undatedTodos.v1", "huskypilot.academicCalendar.v1", "huskypilot.reminders.v1"] },
-  { id: "announcements", keys: ["huskypilot.announcements.v1", "huskypilot.announcementActions.v1", "huskypilot.announcementVersions.v1", "huskypilot.seen.announcements.v1", "huskypilot.seen.files.v1"] },
+  { id: "announcements", keys: ["huskypilot.announcements.v1", "huskypilot.announcementActions.v1", "huskypilot.announcementVersions.v1", SEEN_ANNOUNCEMENTS_KEY, SEEN_FILES_KEY] },
   { id: "grades", keys: ["huskypilot.grades.v1"] },
   { id: "changes", keys: [CHANGES_KEY] },
   { id: "courses", keys: ["huskypilot.courses.v1", "huskypilot.courseLabel.v1", "huskypilot.courseColors.v1", "huskypilot.terms.v1"] },
@@ -307,6 +308,8 @@ export function restoreBackup(storage: Writer, backup: Backup, mode: RestoreMode
           put(key, incoming);
           continue;
         }
+        if (key === SEEN_ANNOUNCEMENTS_KEY) { put(key, mergeSeenAnnouncements(current, incoming)); continue; }
+        if (key === SEEN_FILES_KEY) { put(key, mergeSeenFiles(current, incoming)); continue; }
         let merged: unknown;
         try {
           merged = mergeValues(JSON.parse(current), JSON.parse(incoming));

@@ -21,7 +21,8 @@ import { courseKey } from "@/lib/course-key";
 import { DELIVERY_EVENT, type DeliveryDetail } from "@/components/helper-deliveries";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { SyllabusSummaryCard, SyllabusSummaryHint } from "@/components/syllabus-summary";
-import { announceSeenChanged, useSeenFilesRaw } from "@/components/use-seen";
+import { useChanges } from "@/components/use-changes";
+import { useSeenFilesRaw, useViewedFiles } from "@/components/use-seen";
 import { t } from "@/lib/i18n";
 import {
   canViewInTab,
@@ -36,7 +37,7 @@ import {
 } from "@/lib/materials";
 import { openMaterialsStore } from "@/lib/materials-store";
 import { createDemoMaterials } from "@/lib/demo-content";
-import { markFilesSeen, parseSeenFiles, unseenFiles } from "@/lib/seen";
+import { fileReadState } from "@/lib/seen";
 
 /**
  * Which courses and folders the reader left open, kept between visits. A
@@ -166,23 +167,10 @@ export function MaterialsSection({
   const visibleIndex = useMemo(() => scopedMaterials(index, scope), [index, scope]);
   const courses = useMemo(() => (demo ? createDemoMaterials(clock).courses : (visibleIndex?.courses ?? [])), [demo, visibleIndex, clock]);
 
-  // A file not seen on this page before is marked new while the student is on it, and counted as
-  // seen when they leave.
-  const allKeys = useMemo(() => courses.flatMap((course) => course.files.map((file) => file.key)), [courses]);
+  const { store: changes, ready: changesReady } = useChanges();
   const seenRaw = useSeenFilesRaw();
-  const unseen = useMemo(() => unseenFiles(allKeys, parseSeenFiles(seenRaw)), [allKeys, seenRaw]);
-  const keysNow = useRef<string[]>([]);
-  useEffect(() => {
-    keysNow.current = demo ? [] : allKeys;
-  }, [allKeys, demo]);
-  useEffect(
-    () => () => {
-      if (keysNow.current.length === 0) return;
-      markFilesSeen(window.localStorage, keysNow.current);
-      announceSeenChanged();
-    },
-    [],
-  );
+  const fileState = useMemo(() => fileReadState(seenRaw, changes.entries), [seenRaw, changes.entries]);
+  const recordView = useViewedFiles(!demo && changesReady && courses.length > 0);
   const shown = course
     ? courses.filter((entry) => courseKey(entry.code) === course)
     : courseFilter ? courses.filter((entry) => entry.id === courseFilter) : courses;
@@ -354,7 +342,7 @@ export function MaterialsSection({
               // Picking a course with its chip is asking to see it.
               const courseOpen = open.has(courseKey) || courseFilter === course.id || shown.length === 1;
               const missing = course.files.filter((file) => !files.has(file.key)).length;
-              const fresh = course.files.filter((file) => unseen.has(file.key)).length;
+              const fresh = demo ? 0 : course.files.filter((file) => fileState(course, file.key).fresh).length;
               const group = (name: string) => groupKeyOf(course.id, name);
               return (
                 <article key={course.id} className="card overflow-hidden">
@@ -400,12 +388,14 @@ export function MaterialsSection({
                         downloadDisabled={exporting}
                         renderFile={(ref) => {
                           const file = files.get(ref.key);
+                          const read = fileState(course, ref.key);
                           return (
-                            <li key={ref.key} className="-mx-2 flex flex-wrap items-center justify-between gap-2 rounded-md px-2 py-1.5 transition hover:bg-[var(--subtle)]">
+                            <li key={ref.key} ref={(node) => { if (node) recordView(read.id, read.changeId); }}
+                              className="-mx-2 flex flex-wrap items-center justify-between gap-2 rounded-md px-2 py-1.5 transition hover:bg-[var(--subtle)]">
                               <span className="flex min-w-0 items-center gap-2.5 text-sm">
                                 <FileIcon name={file?.name ?? ref.title} />
                                 <span className="truncate">{file?.name ?? ref.title}</span>
-                                {unseen.has(ref.key) ? <span className="shrink-0 rounded bg-[var(--warning-soft)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--warning)]">{t(locale, "seen.new")}</span> : null}
+                                {!demo && read.fresh ? <span className="shrink-0 rounded bg-[var(--warning-soft)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--warning)]">{t(locale, "seen.new")}</span> : null}
                                 {file ? <span className="shrink-0 text-xs tabular-nums text-[var(--muted)]">{formatBytes(file.size)}</span> : null}
                               </span>
                               {file ? (

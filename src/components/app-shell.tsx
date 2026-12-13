@@ -14,7 +14,7 @@ import { SubNav } from "@/components/sub-nav";
 import { SyncCenter } from "@/components/sync-center";
 import { useCalendar } from "@/components/calendar-provider";
 import { useChanges } from "@/components/use-changes";
-import { announceSeenChanged, useAnnouncementsSeenAt } from "@/components/use-seen";
+import { announceSeenChanged, useSeenAnnouncementsRaw } from "@/components/use-seen";
 import { ensureAnnouncementsBaseline, unseenAnnouncements } from "@/lib/seen";
 import { t } from "@/lib/i18n";
 
@@ -36,10 +36,8 @@ export function AppShell({
   const { locale, announcements } = useCalendar();
   const current = sectionFor(pathname);
 
-  // The first run has no past to compare with, so it starts "new" from now; after that the count
-  // of announcements seen since the Announcements page was last left shows on its tab.
-  const announcementsSeenAt = useAnnouncementsSeenAt();
-  const newAnnouncements = unseenAnnouncements(announcements, announcementsSeenAt).size;
+  const announcementReads = useSeenAnnouncementsRaw();
+  const newAnnouncements = unseenAnnouncements(announcements, announcementReads, changes.store.entries).size;
   useEffect(() => {
     ensureAnnouncementsBaseline(window.localStorage, new Date());
     announceSeenChanged();

@@ -80,7 +80,7 @@ export function ChangesSection({ preview = false, course = null }: { preview?: b
   async function markRead(ids?: readonly string[]) {
     // On a course's page "all" means all of this course's, not every course's.
     const which = ids ?? store.entries.filter((entry) => !entry.read).map((entry) => entry.id);
-    setSaveFailed(!(await markChangesAsRead(which)));
+    setSaveFailed(!(await markChangesAsRead({ ids: which })));
   }
 
   return (

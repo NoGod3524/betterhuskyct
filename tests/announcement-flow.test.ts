@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 
-import { computeAnnouncementId, type Announcement } from "../src/lib/announcements.ts";
+import { CHANGES_KEY, parseChanges, type ChangeEntry } from "../src/lib/changes.ts";
+import { SEEN_ANNOUNCEMENTS_KEY, unseenAnnouncements } from "../src/lib/seen.ts";
+import { ANNOUNCEMENTS_STORAGE_KEY, serializeAnnouncements, computeAnnouncementId, type Announcement } from "../src/lib/announcements.ts";
 import { parseVersions, recordVersions, VERSIONS_CHANGED, VERSIONS_KEY } from "../src/lib/announcement-versions.ts";
 import { EMPTY_COURSE_BOOK } from "../src/lib/courses.ts";
 import { formatDate } from "../src/lib/format-date.ts";
@@ -48,7 +50,7 @@ const announcement = (body: string, title = "Quiz 3 and Homework 5 (made-up demo
   announced: "2026-10-05T21:00:00.000Z",
 });
 
-async function mount(page: "announcements" | "todo" = "announcements", fetchImpl?: () => Promise<Response>, available = true) {
+async function mount(page: "announcements" | "todo" = "announcements", fetchImpl?: () => Promise<Response>, available = true, course?: string) {
   const container = window.document.createElement("div");
   window.document.body.appendChild(container);
   let latest: Calendar | null = null;
@@ -68,7 +70,7 @@ async function mount(page: "announcements" | "todo" = "announcements", fetchImpl
         initialNow: new Date(2026, 9, 6, 12, 0).toISOString(),
         children: createElement(AiPlanProvider, {
           wait: async () => {}, fetchImpl, available,
-          children: createElement(Fragment, null, createElement(Probe), page === "announcements" ? createElement(AnnouncementsSection) : createElement(TodoSection)),
+          children: createElement(Fragment, null, createElement(Probe), page === "announcements" ? createElement(AnnouncementsSection, { course }) : createElement(TodoSection)),
         }),
       }),
     ),
@@ -403,4 +405,45 @@ test("an announcement the rules cannot make anything of is still read whole, and
   const link = [...window.document.querySelectorAll("a")].find((a) => (a.getAttribute("href") ?? "").startsWith("https://example.com/info"));
   assert.ok(link, "the address in the text is not a link");
   await view.unmount();
+});
+
+test("leaving a course reads only the rendered announcements and their displayed revisions", async () => {
+  const storage = window.localStorage;
+  const list = Array.from({ length: 14 }, (_, i) => ({
+    ...announcement("See notes.", "Notice " + i), id: "a" + i,
+    courseCode: i === 0 ? "MATH 1070Q" : "STAT 1000Q",
+    posted: new Date(Date.now() - i * 60000).toISOString(),
+  }));
+  storage.setItem(ANNOUNCEMENTS_STORAGE_KEY, serializeAnnouncements(list));
+  storage.setItem(SEEN_ANNOUNCEMENTS_KEY, "2026-10-01T00:00:00Z");
+  const change = (id: string, ref: string, kind: ChangeEntry["kind"]): ChangeEntry => ({
+    id, at: new Date().toISOString(), title: id, kind, courseCode: list.find((a) => a.id === ref)!.courseCode,
+    read: false, ref: { page: "/announcements", id: ref },
+  });
+  const entries = [change("other", "a0", "announcement-new"), change("first", "a1", "announcement-new"),
+    change("edited", "a1", "announcement-edited"), change("collapsed", "a13", "announcement-new")];
+  const seed = () => storage.setItem(CHANGES_KEY, JSON.stringify({ version: 1, entries, baselines: [] }));
+  seed();
+  const view = await mount("announcements", undefined, false, "STAT 1000Q");
+  assert.ok(view.text().includes("Notice 1"));
+  assert.ok(!view.text().includes("Notice 0") && !view.text().includes("Notice 13"));
+  entries.push(change("newer", "a1", "announcement-edited"));
+  seed(); // The change log refreshes, but this tab still shows the previous announcement body.
+  await act(async () => { window.dispatchEvent(new window.Event("storage")); });
+  await view.unmount();
+  const saved = parseChanges(storage.getItem(CHANGES_KEY));
+  assert.deepEqual(saved.entries.filter((row) => row.read).map((row) => row.id).sort(), ["edited", "first"]);
+  const raw = storage.getItem(SEEN_ANNOUNCEMENTS_KEY);
+  assert.deepEqual([...unseenAnnouncements(list, raw)], ["a0", "a13"]);
+  const reopened = await mount("announcements", undefined, false, "STAT 1000Q");
+  assert.ok(reopened.text().includes(t("en", "seen.new")), "the later edit has its own unread badge");
+  await reopened.unmount();
+  assert.equal(parseChanges(storage.getItem(CHANGES_KEY)).entries.find((row) => row.id === "newer")?.read, true);
+});
+
+test("example announcements never advance a real baseline", async () => {
+  window.localStorage.setItem(SEEN_ANNOUNCEMENTS_KEY, POSTED);
+  const view = await mount();
+  await view.unmount();
+  assert.equal(window.localStorage.getItem(SEEN_ANNOUNCEMENTS_KEY), POSTED);
 });
