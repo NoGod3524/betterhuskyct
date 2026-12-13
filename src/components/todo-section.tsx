@@ -58,7 +58,7 @@ export function TodoSection() {
 export function TodoList({ course: fixedCourse = null, outlineFor }: { course?: string | null; outlineFor: CourseOutlineLookup }) {
   const {
     now, locale, tasks, hiddenTasks, unhideEvent, doneIds, doneLabelFor, toggleTaskCompletion, scope,
-    courseLabelFor, courseColorFor, hasGrades, announcements, exportTasks, exportCalendar,
+    courseLabelFor, courseColorFor, hasGrades, announcements, exportTasks, exportCalendar, canExportCalendar,
   } = useCalendar();
   const plan = useAiPlan();
   const versions = useVersionStore();
@@ -148,9 +148,9 @@ export function TodoList({ course: fixedCourse = null, outlineFor }: { course?: 
               <button type="button" onClick={exportTasks} className="btn btn-quiet h-7 px-2.5 text-xs">
                 <Download size={13} aria-hidden />{t(locale, "actions.exportCsv")}
               </button>
-              <button type="button" onClick={exportCalendar} className="btn btn-quiet h-7 px-2.5 text-xs">
+              {canExportCalendar && <button type="button" onClick={exportCalendar} className="btn btn-quiet h-7 px-2.5 text-xs">
                 <CalendarPlus size={13} aria-hidden />{t(locale, "actions.exportIcs")}
-              </button>
+              </button>}
             </>
           ) : null}
         </div>

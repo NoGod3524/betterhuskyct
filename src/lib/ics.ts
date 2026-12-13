@@ -3,10 +3,8 @@ import { isDeadline, type CalendarTask } from "./calendar-types.ts";
 /**
  * The open deadlines as an iCalendar file, for the phone's or computer's own calendar app.
  *
- * The app's reminders only fire while BetterHuskyCT is open; a calendar app reminds with the app
- * closed. Each deadline is a short event that ends when the work is due, with two alarms. Its UID
- * is the helper's source id, so importing a newer file updates a rescheduled deadline instead of
- * adding it twice (where the calendar app honours UIDs on import, as Apple Calendar and Outlook do).
+ * A timed event ends when the work is due. Stable UIDs let calendar apps that support
+ * updates match rescheduled deadlines when the student imports a new file.
  * Other tasks keep their own ids: historical feeds may contain independent recurring instances.
  *
  * Nothing leaves the device: the file is made here and downloaded.

@@ -7,6 +7,7 @@ import { Monitor, Moon, RefreshCw, Sun } from "lucide-react";
 import { useCalendar } from "@/components/calendar-provider";
 import { ConnectSection } from "@/components/connect-section";
 import { openSyncCenter } from "@/components/sync-center";
+import { isPhoneBrowser, usePhone } from "@/lib/use-in-browser";
 import { useTheme } from "@/components/use-theme";
 import { BACKGROUND_CHANGED, NO_ANSWER_MS, parseBackgroundStatus, requestBackground, type BackgroundStatus } from "@/lib/background-sync";
 import { CHANGE_KINDS } from "@/lib/changes";
@@ -81,6 +82,7 @@ function useExtension() {
   const [problem, setProblem] = useState<"permission" | "failed" | null>(null);
 
   useEffect(() => {
+    if (isPhoneBrowser()) return;
     let alive = true;
     const refresh = () => {
       void requestBackground("status")
@@ -131,6 +133,7 @@ export function SettingsSection() {
   const { locale, changeLocale, hasSavedImport, clearSavedData } = useCalendar();
   const [theme, chooseTheme] = useTheme();
   const extension = useExtension();
+  const phone = usePhone();
   const themes: Theme[] = ["system", "light", "dark"];
   const settings = extension.status?.settings ?? null;
 
@@ -171,7 +174,7 @@ export function SettingsSection() {
       </Card>
 
       <Card title={t(locale, "settings.syncing")}>
-        {extension.loading ? (
+        {phone ? null : extension.loading ? (
           <Row title={t(locale, "settings.extension")} body={t(locale, "common.loading")} />
         ) : !settings ? (
           <Row
@@ -250,10 +253,10 @@ export function SettingsSection() {
           </>
         )}
         {extension.problem === "failed" ? <p role="alert" className="px-4 py-3 text-xs text-[var(--danger)] sm:px-5">{t(locale, "background.failed")}</p> : null}
-        <Row title={t(locale, "settings.sync")} body={t(locale, "settings.syncBody")}>
+        <Row title={t(locale, phone ? "phone.panel" : "settings.sync")} body={t(locale, phone ? "phone.start" : "settings.syncBody")}>
           <button type="button" onClick={openSyncCenter} className="btn btn-quiet">
             <RefreshCw size={15} aria-hidden />
-            {t(locale, "settings.syncOpen")}
+            {t(locale, phone ? "phone.options" : "settings.syncOpen")}
           </button>
         </Row>
       </Card>

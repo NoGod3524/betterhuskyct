@@ -13,6 +13,7 @@ import { TaskCard } from "@/components/task-card";
 import { dueLabel } from "@/components/todo-section";
 import { useCourseSources } from "@/components/use-course-list";
 import { t, type TranslationKey } from "@/lib/i18n";
+import { usePhone } from "@/lib/use-in-browser";
 import { buildTodo, type TodoSectionKey } from "@/lib/todo";
 
 /** What is due soon enough to belong on the first page; the rest is on To-do. */
@@ -26,17 +27,18 @@ const DUE: ReadonlyArray<{ key: TodoSectionKey; title: TranslationKey; accent: s
 /** Before the first sync there is nothing of the student's to show: say how to get it. */
 function FirstRun() {
   const { locale } = useCalendar();
+  const phone = usePhone();
   return (
     <div className="card mt-6 p-5">
-      <p className="font-display text-base font-semibold">{t(locale, "today.firstTitle")}</p>
-      <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-[var(--muted)]">
+      <p className="font-display text-base font-semibold">{t(locale, phone ? "phone.calendar" : "today.firstTitle")}</p>
+      {phone ? <p className="mt-2 text-sm leading-5 text-[var(--muted)]">{t(locale, "phone.start")}</p> : <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-[var(--muted)]">
         <li>{t(locale, "today.firstStep1")}</li>
         <li>{t(locale, "today.firstStep2")}</li>
         <li>{t(locale, "today.firstStep3")}</li>
-      </ol>
+      </ol>}
       <button type="button" onClick={openSyncCenter} className="btn btn-primary mt-4">
         <RefreshCw size={15} aria-hidden />
-        {t(locale, "today.firstCta")}
+        {t(locale, phone ? "phone.options" : "today.firstCta")}
       </button>
       <p className="mt-3 text-xs text-[var(--muted)]">{t(locale, "today.demoNote")}</p>
     </div>
