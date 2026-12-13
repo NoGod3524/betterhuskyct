@@ -69,8 +69,11 @@ export function useEventEdits(
     return () => window.removeEventListener("storage", readEdits);
   }, []);
 
-  function commitOverlay(next: EventOverlay) {
-    if (!save(() => writeStorageBatch(window.localStorage, (staged) => saveEventOverlay(staged, next)))) {
+  function commitOverlay(next: EventOverlay, saveRelated?: (staged: StorageWriter) => void) {
+    if (!save(() => writeStorageBatch(window.localStorage, (staged) => {
+      saveEventOverlay(staged, next);
+      saveRelated?.(staged);
+    }))) {
       throw new Error(t(locale, "errors.saveFailed"));
     }
     setEventOverlay(next);
@@ -94,9 +97,9 @@ export function useEventEdits(
    * whole record; a correction to an imported one goes into the overlay instead, so the next
    * collection still finds it. `taskId` decides which by its own namespace.
    */
-  function editEvent(taskId: string, edit: EventEdit) {
-    if (isCustomEventId(taskId)) commitCustomEvents(applyCustomEventEdit(restoreCustomEvents(window.localStorage), taskId, edit));
-    else commitOverlay(setEventEdit(restoreEventOverlay(window.localStorage), taskId, edit));
+  function editEvent(taskId: string, edit: EventEdit, saveRelated?: (staged: StorageWriter) => void) {
+    if (isCustomEventId(taskId)) commitCustomEvents(applyCustomEventEdit(restoreCustomEvents(window.localStorage), taskId, edit), saveRelated);
+    else commitOverlay(setEventEdit(restoreEventOverlay(window.localStorage), taskId, edit), saveRelated);
   }
 
   function hideEvent(taskId: string) {
@@ -127,9 +130,9 @@ export function useEventEdits(
     commitCustomEvents([...events.values()], saveRelated);
   }
 
-  function addCustomEvent(input: CustomEventInput): string {
+  function addCustomEvent(input: CustomEventInput, saveRelated?: (staged: StorageWriter, id: string) => void): string {
     const event = buildCustomEvent(input);
-    addCustomEvents([{ ...input, id: event.id }]);
+    addCustomEvents([{ ...input, id: event.id }], (staged) => saveRelated?.(staged, event.id));
     return event.id;
   }
 

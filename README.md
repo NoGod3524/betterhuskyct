@@ -82,7 +82,9 @@ Press **Sync** at the top right of any page. It shows when the last sync was; it
 
 ## How well does the date finding work?
 
-The to-dos suggested from an announcement ("Possible to-dos in this announcement") come from plain rules, not a model, and the rules were measured rather than assumed. [`scripts/eval-announcements`](./scripts/eval-announcements/README.md) holds the method and the totals.
+Each announcement has one review path. When AI date finding is on, queued and read announcements show their status and link to To-do for review. Local rules handle announcements outside the reading window and take over if AI is off, unavailable or fails. Adding or ignoring an item carries across both views. A changed date on a linked task needs your confirmation before anything moves.
+
+The “Possible to-dos in this announcement” panel uses local rules. [`scripts/eval-announcements`](./scripts/eval-announcements/README.md) holds the method and the totals.
 
 - **Data:** 88 real announcements from five courses (85 distinct texts), cut into 800 sentences. A language model labelled them twice with two differently worded instructions; the 17 sentences where the two passes differed were decided by hand, and the rules were tuned on half the announcements and scored on the other half, whose errors were never read.
 - **Result, on the held-back half:** finding the right kind of event on the right day went from F1 54.8% to 69.0% (precision 44.4% to 66.7%, recall 71.4% to 71.4%) after fixing what the misses showed. The kind alone stayed about 70%.
@@ -239,6 +241,7 @@ src/
    ├─ announcements.ts                           # Course announcements: derived ids, caps, storage
    ├─ announcement-actions.ts, announcement-dates.ts, announcement-sentences.ts# The rules: sentences, the dates in them, the to-dos they suggest
    ├─ announcement-decisions.ts, announcement-versions.ts, announcement-todo.ts, announcement-text.ts, announcement-filters.ts# What the student decided; what each announcement said when saved; the add form; showing the text; filters
+   ├─ announcement-plan.ts                       # Share announcement decisions between local rules and date suggestions
    ├─ announcement-summary.ts, summary-models.ts, summary-cache.ts, summary-choice.ts# Summaries: the page's side, the hosted models (fallback chain), the cache, the model choice
    ├─ ai-plan.ts, ai-plan-match.ts, ai-plan-request.ts, plan-models.ts # Finding dates with a model: state; held against the calendar; the request; the checked answer
    ├─ rate-limit.ts, request-body.ts             # Route rate limits and bounded request body reads

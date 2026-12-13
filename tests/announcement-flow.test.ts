@@ -17,7 +17,7 @@ import { installDom } from "./support/dom.ts";
  * with the helper's own sync link as the way in. All text here is made up for the test.
  */
 const dom = installDom();
-const { createElement, act, Fragment } = await import("react");
+const { createElement, act, Fragment, useEffect } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { CalendarProvider, useCalendar } = await import("../src/components/calendar-provider.tsx");
 const { AiPlanProvider, useAiPlan } = await import("../src/components/ai-plan-provider.tsx");
@@ -48,7 +48,7 @@ const announcement = (body: string, title = "Quiz 3 and Homework 5 (made-up demo
   announced: "2026-10-05T21:00:00.000Z",
 });
 
-async function mount(page: "announcements" | "todo" = "announcements") {
+async function mount(page: "announcements" | "todo" = "announcements", fetchImpl?: () => Promise<Response>, available = true) {
   const container = window.document.createElement("div");
   window.document.body.appendChild(container);
   let latest: Calendar | null = null;
@@ -57,7 +57,8 @@ async function mount(page: "announcements" | "todo" = "announcements") {
     latest = useCalendar();
     plan = useAiPlan();
     // What the app's shell does for every page: save each announcement as it arrives.
-    recordAnnouncementVersions(latest.announcements);
+    const rows = latest.announcements;
+    useEffect(() => recordAnnouncementVersions(rows), [rows]);
     return null;
   }
   const root = createRoot(container as unknown as Element);
@@ -66,7 +67,7 @@ async function mount(page: "announcements" | "todo" = "announcements") {
       createElement(CalendarProvider, {
         initialNow: new Date(2026, 9, 6, 12, 0).toISOString(),
         children: createElement(AiPlanProvider, {
-          wait: async () => {},
+          wait: async () => {}, fetchImpl, available,
           children: createElement(Fragment, null, createElement(Probe), page === "announcements" ? createElement(AnnouncementsSection) : createElement(TodoSection)),
         }),
       }),
@@ -108,6 +109,167 @@ async function mount(page: "announcements" | "todo" = "announcements") {
 
 const BODY = "Quiz 3 is due Friday, October 9 at 11:59 PM. Homework 5 is due next class. Welcome to the course.";
 const customTitles = (view: Awaited<ReturnType<typeof mount>>) => view.calendar.tasks.filter((task) => task.id.startsWith("custom-")).map((task) => task.title);
+
+const quiz = { title: "Quiz 3", date: "2026-10-09", time: "23:59", kind: "quiz", evidence: BODY.split(".")[0], source: 1 };
+const homework = { title: "HW 5", date: null, time: null, kind: "assignment", evidence: "Homework 5 is due next class.", source: 1 };
+const recent = (body = BODY) => ({ ...announcement(body), announced: new Date().toISOString() });
+const panel = t("en", "ann.panelTitle", { count: 2 });
+
+test("a queued announcement has just one review path, then shows its own AI count without a rule badge", async () => {
+  let finish!: (value: Response) => void;
+  const view = await mount("announcements", async () => new Promise((resolve) => { finish = resolve; }));
+  try {
+    await view.sync([recent()]);
+    await act(async () => view.plan.enable());
+    await settle();
+    assert.ok(!view.text().includes(panel), "the queued announcement still offered the rules");
+    assert.match(view.text(), /Waiting for AI/);
+    await act(async () => { finish(Response.json({ items: [quiz, homework] })); });
+    await settle();
+    assert.equal(view.plan.pending.length, 2);
+    assert.match(view.text(), /Review in To-do \(2\)/);
+    assert.ok(!view.text().includes(t("en", "ann.toConfirm", { count: 2 })));
+    assert.ok(window.document.querySelector('a[href="/tasks#ai-plan-heading"]'));
+  } finally { await view.unmount(); }
+});
+
+test("a rule addition and dismissal suppress just the corresponding AI suggestions, even after reload", async () => {
+  let requests = 0;
+  const read = async () => { requests++; return Response.json({ items: [quiz, homework,
+    { ...quiz, title: "Quiz 30", evidence: "Quiz 30 is also due." }] }); };
+  const view = await mount("announcements", read);
+  try {
+    await view.sync([recent()]);
+    await view.expand();
+    await view.click(view.button(t("en", "ann.add")));
+    await view.click(view.button(t("en", "ann.dismiss")));
+    await act(async () => view.plan.enable());
+    await settle();
+    assert.deepEqual(view.plan.pending.map((item) => item.title), ["Quiz 30"]);
+    assert.equal(requests, 1);
+  } finally { await view.unmount(); }
+  const later = await mount("announcements", read);
+  try {
+    assert.deepEqual(later.plan.pending.map((item) => item.title), ["Quiz 30"]);
+    assert.equal(requests, 1);
+  } finally { await later.unmount(); }
+});
+
+test("AI additions and ignored rows reach the offline list, and a teacher edit leaves the original task alone", async () => {
+  const view = await mount("announcements", async () => Response.json({ items: [quiz, homework] }));
+  try {
+    await view.sync([recent()]);
+    await act(async () => view.plan.enable());
+    await settle();
+    const [first, second] = view.plan.pending;
+    await act(async () => assert.ok(view.plan.resolve([{ id: first.id, day: first.date }], [second.id])));
+    assert.equal(view.plan.pending.length, 0);
+    assert.deepEqual(customTitles(view), ["Quiz 3"]);
+    await act(async () => view.plan.disable());
+    await view.expand();
+    assert.ok(view.text().includes(t("en", "ann.added", { title: "Quiz 3" })));
+    assert.ok(view.text().includes(t("en", "ann.dismissedCount", { count: 1 })));
+    assert.equal(view.buttons(t("en", "ann.addNoDay")).length, 0);
+    await view.sync([recent(BODY.replace("Friday, October 9", "Monday, October 12"))]);
+    assert.ok(view.text().includes(t("en", "ann.noticeNothingChanged")));
+    assert.equal(new Date(view.calendar.tasks.find((task) => task.title === "Quiz 3")!.start).getDate(), 9);
+  } finally { await view.unmount(); }
+});
+
+test("a missing provider or failed reading leaves rules usable and never claims to be queued", async () => {
+  for (const available of [false, true]) {
+    let requests = 0;
+    const view = await mount("announcements", async () => { requests++; return Response.json({ problem: "unavailable" }, { status: 503 }); }, available);
+    try {
+      await view.sync([recent()]);
+      await act(async () => view.plan.enable());
+      await settle();
+      assert.equal(requests, available ? 1 : 0);
+      assert.ok(view.text().includes(panel));
+      assert.doesNotMatch(view.text(), /Waiting for AI/);
+    } finally { await view.unmount(); window.localStorage.clear(); }
+  }
+});
+
+test("a read with no dates clears the rule filter, but a fresh edit falls back to the rules on failure", async () => {
+  let requests = 0;
+  const view = await mount("announcements", async () => {
+    requests++;
+    return requests === 1 ? Response.json({ items: [] }) : Response.json({ problem: "failed" }, { status: 500 });
+  });
+  try {
+    await view.sync([recent()]);
+    await act(async () => view.plan.enable());
+    await settle();
+    assert.ok(view.text().includes(t("en", "ann.aiRead")));
+    assert.ok(!view.text().includes(panel));
+    await view.click(view.button(t("en", "ann.filter.actions")));
+    assert.ok(view.text().includes(t("en", "ann.filter.none")));
+    await view.click(view.button(t("en", "ann.filter.clear")));
+    await view.sync([recent(BODY.replace("Friday, October 9", "Monday, October 12"))]);
+    assert.ok(view.text().includes(t("en", "ann.aiQueued")));
+    await act(async () => view.plan.checkNow());
+    await settle();
+    assert.ok(view.text().includes(panel));
+    assert.equal(requests, 2);
+  } finally { await view.unmount(); }
+});
+
+test("an ignored AI date can be restored explicitly when the student returns to rules", async () => {
+  const view = await mount("announcements", async () => Response.json({ items: [quiz, homework] }));
+  try {
+    await view.sync([recent()]);
+    await act(async () => view.plan.enable());
+    await settle();
+    const [first, second] = view.plan.pending;
+    await act(async () => assert.ok(view.plan.resolve([{ id: second.id, day: null }], [first.id])));
+    await act(async () => view.plan.disable());
+    await view.expand();
+    assert.equal(view.plan.undated.length, 1);
+    assert.ok(view.text().includes(t("en", "ann.added", { title: "HW 5" })));
+    await view.click(view.button(t("en", "ann.dismissedCount", { count: 1 })));
+    await view.click(view.button(t("en", "ann.restore")));
+    assert.ok(view.button(t("en", "ann.add")));
+    assert.equal(view.buttons(t("en", "ann.addNoDay")).length, 0);
+  } finally { await view.unmount(); }
+});
+
+test("an announcement outside the lookback stays local and cannot be hidden by an unrelated read", async () => {
+  let requests = 0;
+  const view = await mount("announcements", async () => { requests++; return Response.json({ items: [] }); });
+  try {
+    await view.sync([{ ...announcement(BODY), announced: "2001-01-01T00:00:00Z" }]);
+    await act(async () => view.plan.enable());
+    await settle();
+    assert.ok(view.text().includes(panel));
+    assert.equal(requests, 0);
+  } finally { await view.unmount(); }
+});
+
+test("a rescheduled AI task offers a move on the same task instead of a second addition", async () => {
+  let calls = 0;
+  const view = await mount("announcements", async () => Response.json({
+    items: [++calls === 1 ? quiz : { ...quiz, date: "2026-10-12" }],
+  }));
+  try {
+    await view.sync([recent()]);
+    await act(async () => view.plan.enable());
+    await settle();
+    const [entry] = view.plan.pending;
+    await act(async () => assert.ok(view.plan.resolve([{ id: entry.id, day: entry.date }], [])));
+    await view.sync([recent(BODY.replace("Friday, October 9", "Monday, October 12"))]);
+    await act(async () => view.plan.checkNow());
+    await settle();
+    assert.equal(calls, 2);
+    assert.equal(view.plan.pending.length, 0);
+    const original = view.calendar.tasks.find((item) => item.title === "Quiz 3")!;
+    assert.equal(new Date(original.start).getDate(), 9);
+    await view.click(view.button(t("en", "ann.moveTo", { day: "2026/10/12 Mon" })));
+    assert.equal(new Date(view.calendar.tasks.find((item) => item.id === original.id)!.start).getDate(), 12);
+    assert.deepEqual(customTitles(view), ["Quiz 3"]);
+    assert.equal(view.plan.pending.length, 0);
+  } finally { await view.unmount(); }
+});
 
 test("an API timestamp displays as the reader's normal local date and time", async () => {
   const view = await mount();
