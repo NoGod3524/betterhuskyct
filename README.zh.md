@@ -78,7 +78,9 @@ BetterHuskyCT 是在 UConn 对着 HuskyCT（Blackboard）做的，而它恰好�
 
 ## 日期识别到底准不准？
 
-公告页「这条公告里可能的待办」是用简单规则找出来的，不是模型，而且这些规则是量过的，不是想当然。方法和汇总数字在 [`scripts/eval-announcements`](./scripts/eval-announcements/README.md)。
+每条公告只在一个地方请你确认待办。开启 AI 找日期后，已排队或已读的公告显示处理状态，有待确认事项时可以直接跳到待办页。AI 关闭、不可用、读取失败或公告超出读取范围时，继续用本地规则。已添加或忽略的事项在两边都生效。老师改期时，已有任务会保留，等你确认后再移动。
+
+公告页「这条公告里可能的待办」使用本地规则。方法和汇总数字在 [`scripts/eval-announcements`](./scripts/eval-announcements/README.md)。
 
 - **数据：** 来自五门课的 88 条真实公告（去重后 85 条），切成 800 个句子。语言模型用两种不同措辞的指令各标注一遍；两遍不一致的 17 个句子由人工裁定。规则在一半公告上调，在另一半上打分，另一半的错误从没被看过。
 - **留出那一半上的结果：** 「事件类型和日期都对」的 F1 在按错误修规则之后从 54.8% 升到 69.0%（精确率 44.4% 到 66.7%，召回率 71.4% 不变）。只看类型仍是约 70%。
@@ -233,6 +235,7 @@ src/
    ├─ announcements.ts                           # 课程公告：推导的 id、上限、存储
    ├─ announcement-actions.ts, announcement-dates.ts, announcement-sentences.ts# 规则：切句子、找日期、给出待办建议
    ├─ announcement-decisions.ts, announcement-versions.ts, announcement-todo.ts, announcement-text.ts, announcement-filters.ts# 学生的决定；公告每次保存时的内容；添加表单；文本展示；筛选
+   ├─ announcement-plan.ts                       # 让本地规则和 AI 找日期共用公告待办的处理记录
    ├─ announcement-summary.ts, summary-models.ts, summary-cache.ts, summary-choice.ts# 总结：页面一侧、托管模型（回退链）、缓存、模型选择
    ├─ ai-plan.ts, ai-plan-match.ts, ai-plan-request.ts, plan-models.ts # 用模型找日期：状态；与日历对照；请求；校验过的答案
    ├─ rate-limit.ts, request-body.ts             # 接口限流与有大小、时间上限的请求体读取

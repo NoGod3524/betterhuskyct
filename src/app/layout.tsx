@@ -4,6 +4,7 @@ import "./globals.css";
 
 import { AppShell } from "@/components/app-shell";
 import { AiPlanProvider } from "@/components/ai-plan-provider";
+import { providersFromEnv } from "@/lib/summary-models";
 import { CalendarProvider } from "@/components/calendar-provider";
 import { BackgroundDeliveries } from "@/components/background-deliveries";
 import { HelperDeliveries } from "@/components/helper-deliveries";
@@ -77,7 +78,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <HelperDeliveries />
           <BackgroundDeliveries />
           <HelperSyncProvider>
-            <AiPlanProvider>
+            <AiPlanProvider available={providersFromEnv(process.env).length > 0}>
               <AppShell version={packageJson.version}>{children}</AppShell>
             </AiPlanProvider>
           </HelperSyncProvider>

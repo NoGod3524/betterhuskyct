@@ -177,7 +177,7 @@ type CalendarContextValue = {
   applyBackgroundPayload: (payload: SyncPayload, history: ChangesStore, report: ReadReport) => Promise<void>;
 
   /** A correction to an imported event, or an edit to one the student added. */
-  editEvent: (taskId: string, edit: EventEdit) => void;
+  editEvent: (taskId: string, edit: EventEdit, saveRelated?: (staged: StorageWriter) => void) => void;
   deleteEvent: (taskId: string) => void;
   /** Undoes a correction or a deletion; does nothing for a custom event. */
   restoreEvent: (taskId: string) => void;
@@ -188,7 +188,7 @@ type CalendarContextValue = {
   /** Whether any imported event has been corrected or deleted, so there is something to undo. */
   hasEventEdits: boolean;
   /** Returns the new event's id, so what made it can be remembered. */
-  addCustomEvent: (input: CustomEventInput) => string;
+  addCustomEvent: (input: CustomEventInput, saveRelated?: (staged: StorageWriter, id: string) => void) => string;
   /** Several at once, as one save: the AI list adds what was ticked in one press. */
   addCustomEvents: (inputs: CustomEventInput[], saveRelated?: (staged: StorageWriter) => void) => void;
 };

@@ -1,12 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { Check, ChevronDown, ListChecks } from "lucide-react";
 
 import { useAiPlan } from "@/components/ai-plan-provider";
 import { useCalendar } from "@/components/calendar-provider";
-import { updateDecisions, useDecisions } from "@/components/use-announcement-state";
+import type { StorageWriter } from "@/lib/storage-batch";
+import { ruleActions, type AnnouncementActions } from "@/lib/announcement-plan";
+import { announceDecisions, stageDecisions, updateDecisions, useDecisions } from "@/components/use-announcement-state";
 import { extractCandidates, isAddable, type ActionKind, type Candidate } from "@/lib/announcement-actions";
 import { dayKey, type DayParts } from "@/lib/announcement-dates";
 import { dismiss, markAdded, undismiss } from "@/lib/announcement-decisions";
@@ -56,32 +58,26 @@ function CandidateRow({ announcement, candidate, locale, versionAt }: { announce
       setProblem(made.problem);
       return;
     }
-    let taskId: string;
+    const remember = (staged: StorageWriter, taskId: string) => stageDecisions(staged, (current) => {
+      if (current.added[candidate.id] || current.dismissed[candidate.id]) throw new Error("This item was already reviewed");
+      return markAdded(current, candidate.id, {
+        taskId, taskKind: made.kind, announcementId: announcement.id, sentence: candidate.sentence,
+        day: made.kind === "event" ? draft.date : null, title: draft.title.trim(), addedAt: new Date().toISOString(), versionAt,
+      });
+    });
     try {
       if (made.kind === "event") {
-        taskId = addCustomEvent({ ...made.input, sourceCourseId: announcement.sourceCourseId });
+        addCustomEvent({ ...made.input, sourceCourseId: announcement.sourceCourseId }, remember);
       } else if (plan) {
-        taskId = plan.addUndated({ ...made.todo, sourceCourseId: announcement.sourceCourseId });
+        plan.addUndated({ ...made.todo, sourceCourseId: announcement.sourceCourseId }, remember);
       } else {
         return;
       }
+      announceDecisions();
+      setProblem(null);
     } catch {
       setProblem("save");
-      return;
     }
-    setProblem(null);
-    updateDecisions((current) =>
-      markAdded(current, candidate.id, {
-        taskId,
-        taskKind: made.kind,
-        announcementId: announcement.id,
-        sentence: candidate.sentence,
-        day: made.kind === "event" ? draft.date : null,
-        title: draft.title.trim(),
-        addedAt: new Date().toISOString(),
-        versionAt,
-      }),
-    );
   }
 
   const reasons = candidate.basis.map((code) => t(locale, `annBasis.${code}` as TranslationKey));
@@ -171,7 +167,9 @@ function CandidateRow({ announcement, candidate, locale, versionAt }: { announce
             <button type="button" onClick={add} className="btn btn-primary h-8 px-3 text-xs">
               {t(locale, draft.date === "" ? "ann.addNoDay" : "ann.add")}
             </button>
-            <button type="button" onClick={() => updateDecisions((current) => dismiss(current, candidate.id))} className="btn btn-quiet h-8 px-3 text-xs">
+            <button type="button" onClick={() => {
+              if (!updateDecisions((current) => dismiss(current, candidate.id))) setProblem("save");
+            }} className="btn btn-quiet h-8 px-3 text-xs">
               {t(locale, "ann.dismiss")}
             </button>
           </div>
@@ -185,16 +183,28 @@ function CandidateRow({ announcement, candidate, locale, versionAt }: { announce
  * The to-dos the rules found in one announcement, each with the sentence it came from and why, for
  * the student to confirm, change or turn down. Nothing reaches the to-do list until they add it.
  */
-export function CandidateList({ announcement, locale, versionAt }: { announcement: Announcement; locale: Locale; versionAt: string | null }) {
+export function CandidateList({ announcement, locale, versionAt, actions }: {
+  announcement: Announcement; locale: Locale; versionAt: string | null; actions?: AnnouncementActions;
+}) {
   const decisions = useDecisions();
   const [showDismissed, setShowDismissed] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const candidates = useMemo(() => extractCandidates(announcement), [announcement]);
-  if (candidates.length === 0) return null;
-
-  const open = candidates.filter((candidate) => !decisions.dismissed[candidate.id]);
-  const dismissed = candidates.filter((candidate) => decisions.dismissed[candidate.id]);
-  const pending = open.filter((candidate) => !decisions.added[candidate.id] && isAddable(candidate)).length;
+  const { owner, open, dismissed, pending, added } = actions ?? ruleActions(extractCandidates(announcement), decisions);
+  if (owner !== "rules") {
+    return (
+      <div className="mt-3 flex items-center gap-2 text-xs text-[var(--muted)]">
+        <ListChecks size={15} aria-hidden />
+        {owner === "queued" ? t(locale, "ann.aiQueued") : pending ? (
+          <Link href="/tasks#ai-plan-heading" className="tap-link font-semibold text-[var(--link)] hover:underline">
+            {t(locale, "ann.aiReview", { count: pending })}
+          </Link>
+        ) : added ? (
+          <Link href="/tasks" className="tap-link font-medium text-[var(--link)] hover:underline">{t(locale, "ann.aiAdded")}</Link>
+        ) : t(locale, "ann.aiRead")}
+      </div>
+    );
+  }
+  if (!open.length && !dismissed.length) return null;
 
   return (
     <section className="mt-3 grid gap-2 rounded-xl bg-[var(--subtle)] p-3" aria-label={t(locale, "ann.panelTitle", { count: open.length })}>

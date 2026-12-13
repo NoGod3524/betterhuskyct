@@ -3,6 +3,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { useCalendar, useTermScope } from "@/components/calendar-provider";
+import { announceDecisions, stageDecisions, useDecisions, useVersionStore } from "@/components/use-announcement-state";
+import { announcementCandidates, announcementPlan, linkPlanChoices, savedWork, type AnnouncementActions } from "@/lib/announcement-plan";
+import { DECISIONS_KEY, parseDecisions } from "@/lib/announcement-decisions";
+import { isCustomEventId } from "@/lib/custom-events";
 import { DELIVERY_EVENT, type DeliveryDetail } from "@/components/helper-deliveries";
 import {
   addFound,
@@ -38,7 +42,7 @@ import { openMaterialsStore } from "@/lib/materials-store";
 import type { PlanItem, PlanRequest } from "@/lib/plan-models";
 import { restoreSummaryChoice } from "@/lib/summary-choice";
 import type { ProviderId } from "@/lib/summary-models";
-import { writeStorageBatch } from "@/lib/storage-batch";
+import { writeStorageBatch, type StorageWriter } from "@/lib/storage-batch";
 import { pickSyllabusFiles, readFileText } from "@/lib/syllabus";
 import { restoreUndatedTodos, saveUndatedTodos, type UndatedTodo } from "@/lib/undated-todos";
 
@@ -53,6 +57,7 @@ export type AiPlanValue = {
   enabled: boolean;
   status: PlanStatus;
   pending: Suggestion[];
+  announcementActions: ReadonlyMap<string, AnnouncementActions>;
   /** Each course's syllabus summary, by HuskyCT course id. */
   summaries: Record<string, SyllabusSummary>;
   undated: UndatedTodo[];
@@ -66,7 +71,8 @@ export type AiPlanValue = {
   toggleUndated: (id: string) => void;
   removeUndated: (id: string) => void;
   /** Adds a to-do with no day, from the announcements page; returns its id. It needs no AI. */
-  addUndated: (todo: { title: string; course: string | null; note: string | null; sourceCourseId?: string }) => string;
+  addUndated: (todo: { title: string; course: string | null; note: string | null; sourceCourseId?: string },
+    saveRelated?: (staged: StorageWriter, id: string) => void) => string;
 };
 
 const AiPlanContext = createContext<AiPlanValue | null>(null);
@@ -105,15 +111,19 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 export function AiPlanProvider({
   children,
   openMaterials = openMaterialsStore,
+  available = true,
   fetchImpl,
   wait = sleep,
 }: {
   children: ReactNode;
   openMaterials?: () => Promise<MaterialsStore>;
+  available?: boolean;
   fetchImpl?: (input: string, init: RequestInit) => Promise<Response>;
   wait?: (ms: number) => Promise<void>;
 }) {
-  const { announcements, addCustomEvents, locale, scope } = useCalendar();
+  const { announcements, addCustomEvents, locale, scope, tasks, hiddenTasks, isImported } = useCalendar();
+  const decisions = useDecisions();
+  const versions = useVersionStore();
   const scopeRef = useRef(scope);
   const [state, setState] = useState<PlanState>(EMPTY_PLAN_STATE);
   const [undated, setUndated] = useState<UndatedTodo[]>([]);
@@ -121,7 +131,6 @@ export function AiPlanProvider({
   const [saveProblem, setSaveProblem] = useState(false);
 
   const stateRef = useRef(state);
-  const undatedRef = useRef(undated);
   const generation = useRef(0);
   const activeRequest = useRef<AbortController | null>(null);
   const announcementsRef = useRef(announcements);
@@ -189,8 +198,7 @@ export function AiPlanProvider({
     const timer = setTimeout(() => {
       try {
         readCurrent();
-        undatedRef.current = restoreUndatedTodos(window.localStorage);
-        setUndated(undatedRef.current);
+        setUndated(restoreUndatedTodos(window.localStorage));
       } catch { locallyOff.current = true; setSaveProblem(true); }
     }, 0);
     return () => {
@@ -357,8 +365,8 @@ export function AiPlanProvider({
             course: batch.course,
             sourceCourseId: announcementsRef.current.find((row) => row.id === batch.ids[0])?.sourceCourseId,
             from: "announcement",
-            fromLabel: (item) => (item.source ? batch.announcements[item.source - 1]?.title ?? "" : ""),
-            announcementId: (item) => (item.source ? batch.ids[item.source - 1] ?? null : null),
+            fromLabel: (item) => (item.source ? batch.announcements[item.source - 1]?.title ?? "" : batch.ids.length === 1 ? batch.announcements[0].title : ""),
+            announcementId: (item) => (item.source ? batch.ids[item.source - 1] ?? null : batch.ids.length === 1 ? batch.ids[0] : null),
             foundAt: new Date().toISOString(),
           }),
         ),
@@ -370,6 +378,10 @@ export function AiPlanProvider({
 
   const run = useCallback(async () => {
     if (!readCurrent().enabled) return;
+    if (!available) {
+      setStatus({ phase: "idle", problem: "unavailable" });
+      return;
+    }
     if (running.current) {
       again.current = true;
       return;
@@ -390,7 +402,7 @@ export function AiPlanProvider({
     if (!mounted.current || !stateRef.current.enabled) return;
     setStatus({ phase: "idle", problem: stopped?.problem ?? null });
     if (stopped?.retry) retryTimer.current = setTimeout(() => void runRef.current(), RETRY_MS);
-  }, [readAll, readCurrent]);
+  }, [readAll, readCurrent, available]);
 
   useEffect(() => {
     runRef.current = run;
@@ -421,11 +433,13 @@ export function AiPlanProvider({
     return () => clearTimeout(timer);
   }, [announcementIds, state.enabled]);
 
-  const commitUndated = useCallback((change: (current: UndatedTodo[]) => UndatedTodo[]) => {
+  const commitUndated = useCallback((change: (current: UndatedTodo[]) => UndatedTodo[], saveRelated?: (staged: StorageWriter) => void) => {
     try {
-      const next = change(undatedRef.current);
-      saveUndatedTodos(window.localStorage, next);
-      undatedRef.current = next;
+      const next = change(restoreUndatedTodos(window.localStorage));
+      writeStorageBatch(window.localStorage, (staged) => {
+        saveUndatedTodos(staged, next);
+        saveRelated?.(staged);
+      });
       setUndated(next);
     } catch (error) {
       setSaveProblem(true);
@@ -433,10 +447,19 @@ export function AiPlanProvider({
     }
   }, []);
 
+  const candidates = useMemo(() => announcementCandidates(announcements), [announcements]);
+  const work = useMemo(() => savedWork(
+    [...(isImported ? tasks : tasks.filter((task) => isCustomEventId(task.id))), ...hiddenTasks], undated,
+  ), [tasks, hiddenTasks, isImported, undated]);
+  const interrupted = saveProblem || (status.phase === "idle" && !!status.problem);
+  const review = useMemo(() => announcementPlan(announcements, candidates, state, decisions, work, available, interrupted),
+    [announcements, candidates, state, decisions, work, available, interrupted]);
+
   const value: AiPlanValue = {
     enabled: state.enabled,
     status,
-    pending: state.pending,
+    pending: review.pending,
+    announcementActions: review.panels,
     summaries: state.summaries,
     undated,
     saveProblem,
@@ -469,9 +492,19 @@ export function AiPlanProvider({
     },
     resolve: (added, dismissed) => {
       setSaveProblem(false);
-      readCurrent();
-      const byId = new Map(stateRef.current.pending.map((suggestion) => [suggestion.id, suggestion]));
+      const current = readCurrent();
+      // A rule decision in another tab may predate its storage event here.
+      const latest = parseDecisions(window.localStorage.getItem(DECISIONS_KEY));
+      const { pending, links } = announcementPlan(announcements, candidates, current, latest, work, available, interrupted);
+      const byId = new Map(pending.map((suggestion) => [suggestion.id, suggestion]));
       const now = new Date().toISOString();
+      const chosen = new Map(added.map((row) => [row.id, row.day]));
+      function saveChoices(staged: StorageWriter, next: PlanState, ids: string[]) {
+        savePlanState(staged, next);
+        if (!ids.some((id) => links.has(id))) return;
+        const rows = pending.filter((row) => ids.includes(row.id));
+        stageDecisions(staged, (saved) => linkPlanChoices(saved, links, versions, rows, chosen, dismissed, now));
+      }
       const events = [];
       const eventIds: string[] = [];
       const todos: UndatedTodo[] = [];
@@ -488,28 +521,37 @@ export function AiPlanProvider({
       if (events.length > 0) {
         try {
           const next = decide(stateRef.current, Object.fromEntries(eventIds.map((id) => [id, "added" as const])));
-          addCustomEvents(events, (staged) => savePlanState(staged, next));
+          addCustomEvents(events, (staged) => saveChoices(staged, next, eventIds));
           stateRef.current = next;
           setState(next);
         } catch { saved = false; }
       }
       if (todos.length > 0) {
         try {
-          const nextTodos = [...undatedRef.current, ...todos.filter((todo) => !undatedRef.current.some((existing) => existing.id === todo.id))];
+          const existing = restoreUndatedTodos(window.localStorage);
+          const nextTodos = [...existing, ...todos.filter((todo) => !existing.some((entry) => entry.id === todo.id))];
           const next = decide(stateRef.current, Object.fromEntries(todos.map((todo) => [todo.id, "added" as const])));
           writeStorageBatch(window.localStorage, (staged) => {
             saveUndatedTodos(staged, nextTodos);
-            savePlanState(staged, next);
+            saveChoices(staged, next, todos.map((todo) => todo.id));
           });
-          undatedRef.current = nextTodos;
           setUndated(nextTodos);
           stateRef.current = next;
           setState(next);
         } catch { saved = false; }
       }
       const verdicts: Record<string, "dismissed"> = {};
-      for (const id of dismissed) if (stateRef.current.pending.some((suggestion) => suggestion.id === id)) verdicts[id] = "dismissed";
-      if (Object.keys(verdicts).length > 0 && !commit((current) => decide(current, verdicts))) saved = false;
+      for (const id of dismissed) if (byId.has(id) && !chosen.has(id)) verdicts[id] = "dismissed";
+      const ids = Object.keys(verdicts);
+      if (ids.length) {
+        try {
+          const next = decide(stateRef.current, verdicts);
+          writeStorageBatch(window.localStorage, (staged) => saveChoices(staged, next, ids));
+          stateRef.current = next;
+          setState(next);
+        } catch { saved = false; }
+      }
+      if (links.size) announceDecisions();
       setSaveProblem(!saved);
       return saved;
     },
@@ -519,9 +561,10 @@ export function AiPlanProvider({
     removeUndated: (id) => {
       try { commitUndated((current) => current.filter((todo) => todo.id !== id)); } catch { /* shown beside the list */ }
     },
-    addUndated: ({ title, course, note, sourceCourseId }) => {
+    addUndated: ({ title, course, note, sourceCourseId }, saveRelated) => {
       const id = `announcement-${crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
-      commitUndated((current) => [...current, { id, title, course, note, sourceCourseId, done: false, addedAt: new Date().toISOString() }]);
+      commitUndated((current) => [...current, { id, title, course, note, sourceCourseId, done: false, addedAt: new Date().toISOString() }],
+        (staged) => saveRelated?.(staged, id));
       return id;
     },
   };

@@ -121,6 +121,47 @@ for (const dated of [true, false]) {
   });
 }
 
+for (const hasDate of [true, false]) {
+  test(`an announcement decision failure rolls back the ${hasDate ? "event" : "undated item"} and keeps the draft`, async () => {
+    const view = await mount({ announcement: { id: "a1", courseId: null, courseCode: "TEST 1000",
+      title: hasDate ? "Homework due December 1, 2026" : "Homework due", body: "", posted: null, announced: AT } });
+    const restore = failWrites(DECISIONS_KEY);
+    try {
+      await act(async () => (view.node.querySelector("[aria-expanded]") as unknown as HTMLElement).click());
+      const row = view.node.querySelector("[data-candidate]")!;
+      const button = [...row.querySelectorAll("button")].find((item) => item.textContent === t("en", hasDate ? "ann.add" : "ann.addNoDay"))!;
+      await act(async () => button.click());
+      assert.ok(row.querySelector('[role="alert"]'));
+      assert.equal(window.localStorage.getItem(DECISIONS_KEY), null);
+      assert.equal(window.localStorage.getItem(UNDATED_TODOS_KEY), null);
+      assert.equal(window.localStorage.getItem("huskypilot.customEvents.v1"), null);
+      assert.equal(view.calendar.tasks.filter((item) => item.id.startsWith("custom-")).length, 0);
+      assert.equal(view.plan.undated.length, 0);
+    } finally { restore(); await view.close(); }
+  });
+}
+
+test("a refused announcement link keeps the AI item pending and the calendar unchanged", async () => {
+  const announcement = { id: "a1", courseId: null, courseCode: "TEST 1000", title: "Homework due December 1, 2026",
+    body: "", posted: null, announced: new Date().toISOString() };
+  saveAnnouncements(window.localStorage, [announcement]);
+  const view = await mount({ fetchImpl: async () => Response.json({ items: [{ ...dated, title: "Homework", source: 1 }] }) });
+  try {
+    await act(async () => view.plan.enable());
+    await settle();
+    const suggestion = view.plan.pending[0];
+    assert.ok(suggestion);
+    const restore = failWrites(DECISIONS_KEY);
+    try {
+      await act(async () => assert.equal(view.plan.resolve([{ id: suggestion.id, day: DAY }], []), false));
+      assert.equal(window.localStorage.getItem("huskypilot.customEvents.v1"), null);
+      assert.equal(view.plan.pending.length, 1);
+      assert.equal(savedPlan().pending.length, 1);
+      assert.equal(Object.keys(savedPlan().decided).length, 0);
+    } finally { restore(); }
+  } finally { await view.close(); }
+});
+
 test("mixed acceptance keeps only the unsaved undated suggestion pending", async () => {
   saveUndatedTodos(window.localStorage, Array.from({ length: 300 }, (_, i) => ({
     id: `old-${i}`, title: "Existing", course: null, note: null, done: false, addedAt: AT,

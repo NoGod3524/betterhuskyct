@@ -4,6 +4,7 @@ import { useMemo, useSyncExternalStore } from "react";
 
 import { DECISIONS_CHANGED, DECISIONS_KEY, parseDecisions, type Decisions } from "@/lib/announcement-decisions";
 import { parseVersions, VERSIONS_CHANGED, VERSIONS_KEY, type VersionStore } from "@/lib/announcement-versions";
+import { writeStorageBatch, type StorageWriter } from "@/lib/storage-batch";
 
 function subscribe(onChange: () => void) {
   window.addEventListener(VERSIONS_CHANGED, onChange);
@@ -36,14 +37,24 @@ export function useDecisions(): Decisions {
   return useMemo(() => parseDecisions(raw), [raw]);
 }
 
-/** Changes the decisions, from what they are now in storage (not from what a render last saw). */
-export function updateDecisions(change: (current: Decisions) => Decisions): void {
+export function stageDecisions(staged: StorageWriter, change: (current: Decisions) => Decisions) {
+  const current = parseDecisions(window.localStorage.getItem(DECISIONS_KEY));
+  const next = change(current);
+  if (next !== current) staged.setItem(DECISIONS_KEY, JSON.stringify(next));
+}
+
+export function announceDecisions() {
+  window.dispatchEvent(new window.Event(DECISIONS_CHANGED));
+}
+
+/** Re-read the saved decisions at the click and notify subscribers only after success. */
+export function updateDecisions(change: (current: Decisions) => Decisions): boolean {
   try {
-    const next = change(parseDecisions(window.localStorage.getItem(DECISIONS_KEY)));
-    window.localStorage.setItem(DECISIONS_KEY, JSON.stringify(next));
-    window.dispatchEvent(new window.Event(DECISIONS_CHANGED));
+    writeStorageBatch(window.localStorage, (staged) => stageDecisions(staged, change));
+    announceDecisions();
+    return true;
   } catch {
-    // Blocked or full storage: nothing is kept.
+    return false;
   }
 }
 

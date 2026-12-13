@@ -8,7 +8,7 @@ import { useAiPlan } from "@/components/ai-plan-provider";
 import { formatDay } from "@/components/announcement-actions-panel";
 import { dateFormatter } from "@/lib/format-date";
 import { useCalendar } from "@/components/calendar-provider";
-import { updateDecisions, useDecisions, useVersionStore } from "@/components/use-announcement-state";
+import { announceDecisions, stageDecisions, updateDecisions, useDecisions, useVersionStore } from "@/components/use-announcement-state";
 import { dayKey, type DayParts } from "@/lib/announcement-dates";
 import { extractCandidates } from "@/lib/announcement-actions";
 import { isUnreviewed, linkNotices, markLinkChecked, markLinkMoved, markReviewed, type LinkNotice } from "@/lib/announcement-decisions";
@@ -45,19 +45,19 @@ export function ChangePanel({ announcement, locale }: { announcement: Announceme
 
   function move(notice: LinkNotice, day: string) {
     const task = tasks.find((entry) => entry.id === notice.added.taskId);
-    if (!task) return;
+    if (!task || !change) return;
     const start = new Date(task.start);
     const time = task.allDay ? "" : `${String(start.getHours()).padStart(2, "0")}:${String(start.getMinutes()).padStart(2, "0")}`;
+    const sentence = extractCandidates(announcement).find((candidate) => candidate.date && dayKey(candidate.date) === day)?.sentence ?? notice.added.sentence;
     try {
-      editEvent(task.id, { start: dueInstant(day, time), allDay: task.allDay });
+      editEvent(task.id, { start: dueInstant(day, time), allDay: task.allDay }, (staged) =>
+        stageDecisions(staged, (current) => markLinkMoved(current, notice.candidateId, { day, sentence, versionAt: change.after.at })));
+      announceDecisions();
       setSaveError(null);
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : t(locale, "errors.saveFailed"));
       return;
     }
-    // The sentence that now names that day is what a later change is compared with.
-    const sentence = extractCandidates(announcement).find((candidate) => candidate.date && dayKey(candidate.date) === day)?.sentence ?? notice.added.sentence;
-    updateDecisions((current) => markLinkMoved(current, notice.candidateId, { day, sentence, versionAt: change!.after.at }));
   }
 
   return (

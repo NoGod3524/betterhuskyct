@@ -26,6 +26,8 @@ export type Added = {
 export type Decisions = {
   version: 1;
   dismissed: Record<string, true>;
+  /** A deliberate restore takes precedence over a matching decision in an older AI plan. */
+  restored?: Record<string, true>;
   added: Record<string, Added>;
   /** An announcement's id → the `at` of the latest version whose change the student has looked at. */
   reviewed: Record<string, string>;
@@ -72,7 +74,11 @@ export function parseDecisions(raw: string | null): Decisions {
     }
     const reviewed: Decisions["reviewed"] = {};
     if (isRecord(value.reviewed)) for (const [id, at] of Object.entries(value.reviewed).slice(0, MAX_ENTRIES)) if (isString(at)) reviewed[id] = at;
-    return { version: 1, dismissed, added, reviewed };
+    const restored: Record<string, true> = {};
+    if (isRecord(value.restored)) {
+      for (const [id, flag] of Object.entries(value.restored).slice(-MAX_ENTRIES)) if (flag === true) restored[id] = true;
+    }
+    return { version: 1, dismissed, added, reviewed, ...(Object.keys(restored).length ? { restored } : {}) };
   } catch {
     return EMPTY_DECISIONS;
   }
@@ -83,7 +89,7 @@ export const dismiss = (decisions: Decisions, candidateId: string): Decisions =>
 export function undismiss(decisions: Decisions, candidateId: string): Decisions {
   const dismissed = { ...decisions.dismissed };
   delete dismissed[candidateId];
-  return { ...decisions, dismissed };
+  return { ...decisions, dismissed, restored: { ...decisions.restored, [candidateId]: true } };
 }
 
 export const markAdded = (decisions: Decisions, candidateId: string, added: Added): Decisions => ({ ...decisions, added: { ...decisions.added, [candidateId]: added } });

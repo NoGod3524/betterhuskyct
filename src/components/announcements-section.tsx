@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
+import { useAiPlan } from "@/components/ai-plan-provider";
+import { ruleActions } from "@/lib/announcement-plan";
 import { CandidateList } from "@/components/announcement-actions-panel";
 import { openSyncCenter } from "@/components/sync-center";
 import { ChangePanel } from "@/components/announcement-changes-panel";
@@ -12,7 +14,7 @@ import { useDecisions, useVersionStore } from "@/components/use-announcement-sta
 import { announceSeenChanged, useAnnouncementsSeenAt } from "@/components/use-seen";
 import { chipStyle } from "@/lib/course-colors";
 import { dateFormatter, formatDate } from "@/lib/format-date";
-import { extractCandidates, isAddable, type ActionKind } from "@/lib/announcement-actions";
+import { extractCandidates, type ActionKind } from "@/lib/announcement-actions";
 import { applyFilters, huskyctCourseIds, isFiltering, NO_FILTERS, originalUrl, type Filters, type Recency } from "@/lib/announcement-filters";
 import { mentionsAttachment, segmentsOf } from "@/lib/announcement-text";
 import { latestChange } from "@/lib/announcement-versions";
@@ -96,6 +98,7 @@ export function AnnouncementsSection({
   );
   const versions = useVersionStore();
   const decisions = useDecisions();
+  const planActions = useAiPlan()?.announcementActions;
 
   // What arrived since the student last left this page is marked new while they are on it, and
   // counted as seen when they leave.
@@ -132,20 +135,21 @@ export function AnnouncementsSection({
   );
 
   // What the rules found and what changed, per announcement, for the filters and the chips.
-  const candidatesById = useMemo(() => new Map(announcements.map((entry) => [entry.id, extractCandidates(entry)])), [announcements]);
+  const actionsById = useMemo(() => new Map(announcements.map((entry) =>
+    [entry.id, planActions?.get(entry.id) ?? ruleActions(extractCandidates(entry), decisions)])),
+    [announcements, planActions, decisions]);
   const changeById = useMemo(
     () => new Map(announcements.map((entry) => [entry.id, latestChange(entry.id, versions[entry.id], entry.posted)])),
     [announcements, versions],
   );
-  const hasActions = (id: string) =>
-    (candidatesById.get(id) ?? []).some((candidate) => isAddable(candidate) && !decisions.dismissed[candidate.id] && !decisions.added[candidate.id]);
+  const hasActions = (id: string) => (actionsById.get(id)?.pending ?? 0) > 0;
   const isChanged = (id: string) => changeById.get(id) !== null && changeById.get(id) !== undefined;
-  const [now] = useState(() => Date.now());
+  const now = clock.getTime();
   const filterContext = { now, unseen, hasActions, isChanged };
   const visible = useMemo(
     () => applyFilters(byCourse, filters, filterContext),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [byCourse, filters, unseen, candidatesById, changeById, decisions, now],
+    [byCourse, filters, unseen, actionsById, changeById, now],
   );
   const counts = {
     onlyNew: applyFilters(byCourse, { ...NO_FILTERS, onlyNew: true }, filterContext).length,
@@ -319,7 +323,7 @@ export function AnnouncementsSection({
                 const color = key === NO_COURSE ? null : courseColorFor(key);
                 return (
                   <li key={entry.id} className="px-4 py-4 sm:px-5">
-                    <div className="flex items-center gap-2 text-xs text-[var(--muted)]">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
                       <span
                         className="truncate rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--accent-ink)]"
                         style={color ? chipStyle(color) : undefined}
@@ -332,7 +336,7 @@ export function AnnouncementsSection({
                           {t(locale, "ann.chip.changed")}
                         </span>
                       ) : null}
-                      {[...new Set((candidatesById.get(entry.id) ?? []).map((candidate) => candidate.kind))]
+                      {[...new Set((actionsById.get(entry.id)?.open ?? []).map((candidate) => candidate.kind))]
                         .filter((kind): kind is Exclude<ActionKind, "mention"> => kind !== "mention")
                         .map((kind) => (
                           <span key={kind} className="shrink-0 rounded bg-[var(--subtle)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--ink)]">
@@ -373,7 +377,7 @@ export function AnnouncementsSection({
                     </div>
 
                     <ChangePanel announcement={entry} locale={locale} />
-                    <CandidateList announcement={entry} locale={locale} versionAt={versions[entry.id]?.slice(-1)[0]?.at ?? null} />
+                    <CandidateList announcement={entry} actions={actionsById.get(entry.id)} locale={locale} versionAt={versions[entry.id]?.slice(-1)[0]?.at ?? null} />
                   </li>
                 );
               })}
