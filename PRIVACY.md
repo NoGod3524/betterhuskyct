@@ -1,6 +1,6 @@
 # Privacy policy — BetterHuskyCT Helper
 
-*Last updated 2026-10-18.*
+*Last updated 2026-12-13.*
 
 BetterHuskyCT Helper is a browser extension for Chrome and Edge. It reads your own HuskyCT data in your own browser and hands it to BetterHuskyCT (`https://betterhuskyct.vercel.app`), the dashboard you use alongside it.
 
@@ -8,7 +8,7 @@ BetterHuskyCT Helper is a browser extension for Chrome and Edge. It reads your o
 
 While you are signed in to HuskyCT (`lms.uconn.edu`), it asks HuskyCT, as you, for your course list, announcements, due dates and to-do list, gradebook and course files and links. It uses the session your browser already has.
 
-Background checks start enabled on a new installation and can be turned off in the extension popup. An existing saved off setting stays off after an update. The first check is scheduled about one minute after installation, then checks run about every six hours while the browser is running, including when no HuskyCT or BetterHuskyCT tab is open. A signed-out response pauses these checks until you sign in and retry. Background checks read course-file directories; file contents are downloaded by the manual sync on the Materials page or in HuskyCT's helper panel.
+Background checks start enabled on a new installation and can be turned off in the extension popup. An existing saved off setting stays off after an update. The first check is scheduled about one minute after installation, then checks run about every six hours while the browser is running, including when no HuskyCT or BetterHuskyCT tab is open. A signed-out response pauses these checks until you sign in and retry. Background checks read file directories and may download one likely syllabus per course (up to 5 MB each). The extension temporarily holds these files locally for delivery to the app. Selecting a listed file in Materials downloads that file through the extension and saves a copy in the site's IndexedDB. Full sync downloads all available course files for offline use. These downloads do not enable AI features.
 
 ## What it never does
 

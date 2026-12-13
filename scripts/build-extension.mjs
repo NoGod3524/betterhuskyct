@@ -27,7 +27,7 @@ manifest.version = version;
 
 const files = { "manifest.json": strToU8(JSON.stringify(manifest, null, 2) + "\n"), "huskyct-helper.js": strToU8(helper) };
 files["reminder-text.js"] = strToU8(`export const reminderText = ${JSON.stringify(reminderText)};\n`);
-const shared = ["changes", "is-record", "announcements", "content-hash", "calendar-types", "calendar-task", "date-utils", "task-status", "reminders"];
+const shared = ["changes", "is-record", "announcements", "content-hash", "calendar-types", "calendar-task", "date-utils", "task-status", "reminders", "materials", "material-download"];
 function nativeImports(source) {
   return source.replace(/"(?:\.\.\/\.\.\/src\/lib\/|\.\/)([\w-]+)\.ts"/g, (path, name) => {
     if (!shared.includes(name)) throw new Error("Missing extension dependency " + path);

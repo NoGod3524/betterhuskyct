@@ -3,6 +3,7 @@ import { after, test } from "node:test";
 
 import { CHANGES_KEY, createChangeId, parseChanges } from "../src/lib/changes.ts";
 import { parseSeenFiles, SEEN_FILES_KEY } from "../src/lib/seen.ts";
+import { BACKGROUND_PROTOCOL } from "../src/lib/background-sync.ts";
 import { t } from "../src/lib/i18n.ts";
 import { type MaterialsStore } from "../src/lib/materials.ts";
 import { installDom } from "./support/dom.ts";
@@ -419,4 +420,45 @@ test("a course visit reads rendered files, leaving closed folders and shared key
   await reopened.unmount();
   const remaining = parseChanges(storage.getItem(CHANGES_KEY)).entries.filter((row) => !row.read);
   assert.deepEqual(remaining.map((entry) => entry.id), [entries[2].id]);
+});
+
+test("a click requests just the missing file and downloads only after storage succeeds", async () => {
+  window.localStorage.clear();
+  const store = await seeded();
+  const originalPost = window.postMessage;
+  const click = window.HTMLAnchorElement.prototype.click;
+  const put = store.putFile;
+  const requested: string[] = [];
+  const saved: string[] = [];
+  let full = true;
+  store.putFile = async (file) => {
+    if (full) throw new Error("Full");
+    await put(file);
+  };
+  window.HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) { saved.push(this.download); };
+  window.postMessage = ((message: { kind: string; requestId: string; key: string }) => {
+    if (message.kind === "material") requested.push(message.key);
+    const response = message.kind === "status" ? { ok: true, materialDownload: true }
+      : { ok: true, file: { key: message.key, type: "application/pdf", data: btoa("sample") } };
+    window.dispatchEvent(new window.MessageEvent("message", { source: window as never, origin: window.location.origin,
+      data: { protocol: BACKGROUND_PROTOCOL, kind: "response", target: "app", requestId: message.requestId, response } }));
+  }) as typeof window.postMessage;
+  const view = await render(store);
+  try {
+    assert.deepEqual(requested, []);
+    await view.click("Syllabus.pdf");
+    assert.deepEqual(requested, [MISSING_URL]);
+    assert.deepEqual(saved, []);
+    assert.equal(await store.getFile(MISSING_URL), null);
+    full = false;
+    await view.click("Syllabus.pdf");
+    assert.deepEqual(saved, ["Syllabus.pdf"]);
+    assert.equal(await (await store.getFile(MISSING_URL))?.blob.text(), "sample");
+    assert.deepEqual(requested, [MISSING_URL, MISSING_URL]);
+    assert.ok(view.text().includes(t("en", "materials.open")));
+  } finally {
+    await view.unmount();
+    window.postMessage = originalPost;
+    window.HTMLAnchorElement.prototype.click = click;
+  }
 });

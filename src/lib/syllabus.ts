@@ -1,4 +1,6 @@
-import type { MaterialFileRef, MaterialsCourse } from "./materials.ts";
+import { formatOf, syllabusScore } from "./material-download.ts";
+export { formatOf, syllabusScore, type ReadableFormat } from "./material-download.ts";
+import type { MaterialsCourse } from "./materials.ts";
 
 /**
  * Finding a course's syllabus among the files the helper brought, and reading
@@ -9,35 +11,6 @@ import type { MaterialFileRef, MaterialsCourse } from "./materials.ts";
  * "Syllabus", "MATH1070 Syllabus Fall26.pdf", "Course Schedule". A course
  * whose syllabus is a page rather than a file has none to find.
  */
-
-/** What can be read here. A slide deck or a scan is left alone. */
-export type ReadableFormat = "pdf" | "docx" | "text" | "html";
-
-export function formatOf(name: string, type: string): ReadableFormat | null {
-  const lower = name.toLowerCase();
-  if (type === "application/pdf" || lower.endsWith(".pdf")) return "pdf";
-  if (type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" || lower.endsWith(".docx")) {
-    return "docx";
-  }
-  if (type === "text/html" || /\.html?$/.test(lower)) return "html";
-  if (type === "text/plain" || /\.(txt|md)$/.test(lower)) return "text";
-  return null;
-}
-
-/**
- * How much a file's name and folder say it is the syllabus (2) or the course's
- * schedule (1), or 0 for neither. A schedule is worth reading too: it is where
- * the exam dates often are when the syllabus only has the policies.
- */
-export function syllabusScore(file: Pick<MaterialFileRef, "path" | "title">, name: string): number {
-  const own = `${file.title} ${name}`;
-  if (/\b(template|sample|example|rubric)\b/i.test(own)) return 0;
-  if (/syllab|course\s*(outline|information|info)\b|课程大纲|教学大纲/i.test(own)) return 2;
-  if (/\b(schedule|calendar|course\s*plan|timeline)\b|日程|安排/i.test(own)) return 1;
-  // A file in a folder called "Syllabus" counts as one, a little less surely.
-  if (file.path.some((part) => /syllab/i.test(part))) return 1;
-  return 0;
-}
 
 export type SyllabusCandidate = { key: string; name: string; score: number };
 

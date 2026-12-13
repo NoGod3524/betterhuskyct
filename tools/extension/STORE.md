@@ -23,9 +23,9 @@ Reads your HuskyCT deadlines, announcements, grades and files in your own browse
 
 > BetterHuskyCT Helper connects UConn's HuskyCT (Blackboard Ultra) to BetterHuskyCT, a dashboard for your deadlines, announcements, grades and course files.
 >
-> HuskyCT shows these things on different pages, one course at a time. With the helper installed, press Check for updates on BetterHuskyCT and it reads your courses, to-do list and due dates, announcements, gradebook and course-file listings, using the session your browser already has, and hands them to BetterHuskyCT. Use the Materials page's manual sync or the helper's panel in HuskyCT to download file contents.
+> HuskyCT shows these things on different pages, one course at a time. With the helper installed, press Check for updates on BetterHuskyCT and it reads your courses, to-do list and due dates, announcements, gradebook and course-file listings, using the session your browser already has, and hands them to BetterHuskyCT. Click a file in Materials to download just that file. Full sync saves available course files for offline use.
 >
-> Background checks start enabled on new installations, with the first check scheduled after about one minute, then about every six hours while your browser runs, even with both sites closed. Turn them off in the extension popup; an existing saved off setting is preserved on update. Course changes wait locally for your next visit. System notifications are separately optional and start off. If your HuskyCT session expires, checks pause and you are asked to sign in again. Background checks update file directories. File contents require manual sync.
+> Background checks start enabled on new installations, with the first check scheduled after about one minute, then about every six hours while your browser runs, even with both sites closed. Turn them off in the extension popup; an existing saved off setting is preserved on update. Course changes wait locally for your next visit. System notifications are separately optional and start off. If your HuskyCT session expires, checks pause and you are asked to sign in again. Checks can save one likely syllabus per course (up to 5 MB each) locally alongside the directory.
 >
 > Optional deadline reminders start off. Choose 24 hours or 2 hours in Settings or in the extension popup. With the browser running, reminders work even when both sites are closed. Reopening the browser can catch upcoming work that is still due. The extension uses saved deadlines and local task decisions, including when network checks are paused.
 >
@@ -37,9 +37,9 @@ Reads your HuskyCT deadlines, announcements, grades and files in your own browse
 
 > BetterHuskyCT Helper 把 UConn 的 HuskyCT（Blackboard Ultra）连到 BetterHuskyCT，一个汇总截止日期、公告、成绩和课件的仪表盘。
 >
-> HuskyCT 把这些内容分散在不同页面、一门课一门课地看。装上助手后，在 BetterHuskyCT 点「检查更新」，它会用你浏览器里已有的登录状态读取课程、待办和截止日期、公告、成绩和课件列表，并交给 BetterHuskyCT。资料页的手动同步或 HuskyCT 上的助手面板可以下载文件内容。
+> HuskyCT 把这些内容分散在不同页面、一门课一门课地看。装上助手后，在 BetterHuskyCT 点「检查更新」，它会用你浏览器里已有的登录状态读取课程、待办和截止日期、公告、成绩和课件列表，并交给 BetterHuskyCT。在课件页点选文件即可单独下载。完整同步可保存全部可获取的课件，供离线使用。
 >
-> 新安装的后台检查默认开启，首次检查安排在约一分钟后，之后在浏览器运行时大约每六小时检查一次，即使两个站点都没打开。可以在扩展弹窗关闭；更新会保留原先已保存的关闭设置。课程变化先保存在本机，等下次打开网站时交给你。系统通知单独选择，默认关闭。HuskyCT 登录失效时会暂停检查，提示你重新登录。后台更新课件目录，文件内容仍需手动同步。
+> 新安装的后台检查默认开启，首次检查安排在约一分钟后，之后在浏览器运行时大约每六小时检查一次，即使两个站点都没打开。可以在扩展弹窗关闭；更新会保留原先已保存的关闭设置。课程变化先保存在本机，等下次打开网站时交给你。系统通知单独选择，默认关闭。HuskyCT 登录失效时会暂停检查，提示你重新登录。后台更新目录时，每门课还可保存一份不超过 5 MB 的大纲。
 >
 > 截止提醒默认关闭，可在设置或扩展弹窗里选择提前 24 小时或 2 小时提醒。浏览器运行时，关掉两个网站也能收到。重启浏览器只会补发尚未截止的提醒。即使暂停联网检查，扩展也可使用本机保存的截止时间和任务状态提醒。
 >

@@ -82,10 +82,10 @@ export async function openMaterialsStore(): Promise<MaterialsStore> {
     return work;
   };
 
-  const writeIndex = async (incoming: MaterialsIndex, { replace, history, report, deliveryId }: {
-    replace?: boolean; history?: ChangesStore; report?: ReadReport; deliveryId?: string;
+  const writeIndex = async (incoming: MaterialsIndex, { replace, history, report, deliveryId, syllabi = [] }: {
+    replace?: boolean; history?: ChangesStore; report?: ReadReport; deliveryId?: string; syllabi?: StoredFile[];
   } = {}) => {
-    const transaction = db.transaction(META, "readwrite");
+    const transaction = db.transaction(syllabi.length ? [META, FILES] : META, "readwrite");
     const meta = transaction.objectStore(META);
     const saved = committed(transaction);
     const update = Promise.all([promised(meta.get(INDEX_ID)), promised(meta.get(CHANGES_ID))])
@@ -109,6 +109,10 @@ export async function openMaterialsStore(): Promise<MaterialsStore> {
         }
         const index = replace === undefined ? candidate : mergeMaterialsIndex(previous, candidate, replace);
         const changes = history ? adoptMaterialChanges(previous, index, outbox, historyForSource(history, "materials").entries, new Date()) : recordMaterialChanges(previous, index, outbox, new Date());
+        if (syllabi.length) {
+          const listed = new Set(candidate.courses.flatMap(course => course.files.map(file => file.key)));
+          for (const file of syllabi) if (listed.has(file.key)) transaction.objectStore(FILES).put(file);
+        }
         meta.put({ id: INDEX_ID, index, deliveries });
         meta.put({ id: CHANGES_ID, ...changes });
       })
@@ -125,10 +129,20 @@ export async function openMaterialsStore(): Promise<MaterialsStore> {
     keys: async () => (await promised(store(FILES, "readonly").getAllKeys())).map(String),
     files: async () => (await promised(store(FILES, "readonly").getAll())) as StoredFile[],
     getFile: async (key) => ((await promised(store(FILES, "readonly").get(key))) as StoredFile | undefined) ?? null,
-    putFile: async (file) => {
-      const transaction = db.transaction(FILES, "readwrite");
-      transaction.objectStore(FILES).put(file);
-      await committed(transaction);
+    putFile: async (file, requireListed = false) => {
+      const transaction = db.transaction(requireListed ? [FILES, META] : FILES, "readwrite");
+      const saved = committed(transaction);
+      const write = async () => {
+        if (requireListed) {
+          const row = await promised(transaction.objectStore(META).get(INDEX_ID));
+          const index: MaterialsIndex | undefined = row?.index;
+          if (!index?.courses.some(course => course.files.some(item => item.key === file.key))) {
+            throw new Error("Material no longer listed");
+          }
+        }
+        transaction.objectStore(FILES).put(file);
+      };
+      await Promise.all([write(), saved]);
     },
     deleteFile: async (key) => {
       const transaction = db.transaction(FILES, "readwrite");
@@ -160,8 +174,8 @@ export async function openMaterialsStore(): Promise<MaterialsStore> {
     putIndex: (index) => writeIndex(index),
     mergeIndex: (index, replace = true, deliveryId) => writeIndex(index, { replace, deliveryId }),
     flushChanges,
-    receiveBackground: async (index, history, report) => {
-      await withChangesLock(() => writeIndex(index, { replace: false, history, report }));
+    receiveBackground: async (index, history, report, syllabi) => {
+      await withChangesLock(() => writeIndex(index, { replace: false, history, report, syllabi }));
       await flushChanges();
     },
     clear: async () => {

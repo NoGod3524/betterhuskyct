@@ -47,7 +47,8 @@ async function mount() {
   let opened = 0;
   let failMaterials = false;
   const materials = memoryMaterialsStore();
-  materials.receiveBackground = async (index, incoming) => {
+  materials.receiveBackground = async (index, incoming, _report, files = []) => {
+    for (const file of files) await materials.putFile(file);
     if (failMaterials) throw new Error("full");
     await materials.putIndex(index);
     const merged = mergeChangeStores(parseChanges(window.localStorage.getItem(CHANGES_KEY)), incoming, new Date());
@@ -58,6 +59,7 @@ async function mount() {
   }) })));
   await settle();
   return {
+    materials,
     opened: () => opened,
     failMaterials: (value: boolean) => { failMaterials = value; },
     send: async (data: unknown, origin = window.location.origin, source: unknown = window) => {
@@ -356,4 +358,20 @@ test("an old cached report cannot roll a newer source read status back", async (
   await view.send(offer());
   assert.equal(JSON.parse(window.localStorage.getItem("huskypilot.syncStatus.v1")!).lastSync, future);
   await view.unmount();
+});
+
+test("only a listed syllabus is delivered and acknowledged with the background directory", async () => {
+  const view = await mount();
+  try {
+    const key = "https://lms.uconn.edu/bbcswebdav/syllabus";
+    const base = offer();
+    const course = { id: "_1_1", code: "MATH 1131Q", files: [{ key, title: "Syllabus.pdf", path: [] }], links: [], tools: [] };
+    const snapshot = { ...base.snapshot, materials: { ...base.snapshot.materials, courses: [course] } };
+    const file = { key, type: "application/pdf", data: btoa("course outline") };
+    await view.send({ ...base, snapshot, syllabi: [{ ...file, key: key + "other" }] });
+    assert.ok(!posted.some((message) => message.kind === "ack"));
+    await view.send({ ...base, snapshot, syllabi: [file] });
+    assert.equal(await (await view.materials.getFile(key))?.blob.text(), "course outline");
+    assert.equal(posted.filter((message) => message.kind === "ack").length, 1);
+  } finally { await view.unmount(); }
 });

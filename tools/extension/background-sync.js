@@ -1,6 +1,8 @@
 import { CHANGE_KINDS, diffBackgroundSnapshot } from "./background-diff.js";
 import { parseChanges } from "../../src/lib/changes.ts";
 import { parseReminderView, planReminders, validHours } from "../../src/lib/reminders.ts";
+import { formatOf, listedMaterial, readMaterial, SYLLABUS_BYTES, syllabusRefs } from "../../src/lib/material-download.ts";
+import { MAX_FILE_BYTES, parseMaterialsIndex } from "../../src/lib/materials.ts";
 import { reminderText } from "./reminder-text.js";
 
 export const BACKGROUND_PROTOCOL = "betterhuskyct/background@1";
@@ -10,6 +12,7 @@ const DEADLINE = "betterhuskyct-deadline";
 const APP = "https://betterhuskyct.vercel.app";
 const LOGIN = "https://lms.uconn.edu/";
 const LOGIN_NOTICE = "betterhuskyct-login", CHANGES_NOTICE = "betterhuskyct-changes";
+const SYLLABI = "backgroundSyllabi.v1";
 const MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024;
 const emptyChanges = () => ({ version: 1, entries: [], baselines: [] });
 const defaults = () => ({ version: 1, reminderView: null, receipts: [],
@@ -50,13 +53,14 @@ export function createBackgroundSync(api, options = {}) {
   };
   const update = (change) => enqueue(async () => {
     const state = await read();
-    const result = await change(state);
-    await api.storage.local.set({ [BACKGROUND_KEY]: state });
+    const extra = {};
+    const result = await change(state, extra);
+    await api.storage.local.set({ [BACKGROUND_KEY]: state, ...extra });
     return result;
   });
   const status = () => enqueue(async () => {
     const state = await read();
-    return { ok: true, settings: state.settings, lastAttempt: state.lastAttempt, lastSuccess: state.lastSuccess,
+    return { ok: true, materialDownload: true, settings: state.settings, lastAttempt: state.lastAttempt, lastSuccess: state.lastSuccess,
       needsLogin: state.needsLogin, lastError: state.lastError, running: Boolean(activeRun && state.runToken),
       pending: state.pendingChanges.entries.length, cachedAt: state.snapshot?.at || null };
   });
@@ -137,6 +141,34 @@ export function createBackgroundSync(api, options = {}) {
       await api.offscreen.closeDocument().catch(() => undefined);
     }
   };
+  const collectSyllabi = async (snapshot, token) => {
+    const index = parseMaterialsIndex(snapshot.materials);
+    if (!index) return { ok: true, files: [] };
+    const reached = new Set(snapshot.status.courses.filter(course => course.files).map(course => course.id));
+    const refs = syllabusRefs({ ...index, courses: index.courses.filter(course => reached.has(course.id)) });
+    const saved = new Set((await enqueue(read)).savedSyllabi ?? []);
+    const pending = (await api.storage.local.get(SYLLABI))[SYLLABI];
+    const files = [];
+    let remaining = MAX_SNAPSHOT_BYTES;
+    const started = Date.now();
+    for (const ref of refs) {
+      if (saved.has(ref.key)) continue;
+      if (remaining <= 0 || Date.now() - started > 60_000 || (await enqueue(read)).runToken !== token) break;
+      let file = pending?.files.find(item => item.key === ref.key);
+      if (!file) {
+        const limit = Math.min(SYLLABUS_BYTES, Math.floor(remaining / 4) * 3);
+        if (!limit) break;
+        const result = await readMaterial(ref, limit, options.fetcher);
+        if (result.reason === "signedout") return result;
+        if (!result.ok || !formatOf(result.file.name, result.file.type)) continue;
+        file = result.file;
+      }
+      if (file.data.length > remaining) continue;
+      remaining -= file.data.length;
+      files.push(file);
+    }
+    return { ok: true, files };
+  };
   const run = (source = "manual") => {
     if (activeRun) return activeRun;
     activeRun = (async () => {
@@ -149,7 +181,13 @@ export function createBackgroundSync(api, options = {}) {
       if (!seed) return { ok: false, reason: "paused" };
       let result;
       try { result = await collect(seed.basket, seed.colors, token); } catch { result = { ok: false, reason: "failed" }; }
-      const completed = await update((state) => {
+      let files = [];
+      if (result?.ok && validBackgroundSnapshot(result.snapshot) && result.snapshot.materials) {
+        const extra = await collectSyllabi(result.snapshot, token).catch(() => ({ ok: true, files: [] }));
+        if (extra.ok) files = extra.files;
+        else result = extra;
+      }
+      const completed = await update((state, extra) => {
         if (state.runToken !== token) return { ok: false, reason: "cancelled", added: [] };
         state.runToken = null;
         if (!result?.ok || !validBackgroundSnapshot(result.snapshot)) {
@@ -160,6 +198,7 @@ export function createBackgroundSync(api, options = {}) {
         }
         const diff = diffBackgroundSnapshot(state.snapshot, result.snapshot, state.pendingChanges, now());
         if (!validBackgroundSnapshot(diff.snapshot)) { state.lastError = "too-large"; return { ok: false, reason: "too-large", added: [] }; }
+        extra[SYLLABI] = files.length ? { revision: diff.snapshot.revision, files } : null;
         state.snapshot = diff.snapshot; state.pendingChanges = diff.changes;
         state.basket = result.basket ?? state.basket; state.colors = result.colors ?? state.colors;
         state.lastSuccess = now().toISOString(); state.lastError = null; state.needsLogin = false; state.loginNotified = false;
@@ -184,9 +223,23 @@ export function createBackgroundSync(api, options = {}) {
   };
   const huskyctSender = (sender) => sender.id === api.runtime.id && typeof sender.tab?.id === "number" && sender.frameId === 0 &&
     /^https:\/\/(?:lms|huskyct)\.uconn\.edu\//.test(sender.url || "");
-  const offer = (lease) => {
+  const offer = async (lease) => {
     const result = { ok: true, leaseId: lease.id, snapshot: lease.snapshot, changes: lease.changes };
-    return new TextEncoder().encode(JSON.stringify(result)).length <= 16 * 1024 * 1024 ? result : { ok: false, reason: "too-large" };
+    let remaining = 16 * 1024 * 1024 - new TextEncoder().encode(JSON.stringify(result)).length;
+    if (remaining < 0) return { ok: false, reason: "too-large" };
+    const cache = (await api.storage.local.get(SYLLABI))[SYLLABI];
+    if (cache?.revision === lease.snapshot.revision) {
+      remaining -= 16;
+      const files = [];
+      for (const file of cache.files) {
+        const size = new TextEncoder().encode(JSON.stringify(file)).length + 1;
+        if (size > remaining) continue;
+        remaining -= size;
+        files.push(file);
+      }
+      if (files.length) result.syllabi = files;
+    }
+    return result;
   };
   const handle = async (message, sender) => {
     if (!message || message.protocol !== BACKGROUND_PROTOCOL || !["worker", "background"].includes(message.target)) return undefined;
@@ -206,6 +259,30 @@ export function createBackgroundSync(api, options = {}) {
     }
     if (!app && !popup) return { ok: false, reason: "forbidden" };
     if (message.kind === "status") return status();
+    if (message.kind === "material") {
+      if (!app) return { ok: false, reason: "forbidden" };
+      const state = await enqueue(read);
+      if (state.needsLogin) return { ok: false, reason: "signedout" };
+      const ref = listedMaterial(parseMaterialsIndex(state.snapshot?.materials), message.key);
+      if (!ref) return { ok: false, reason: "unlisted" };
+      const result = await readMaterial(ref, MAX_FILE_BYTES, options.fetcher, async (data) => {
+        if (!sender.documentId || typeof message.requestId !== "string") throw new Error("Missing download target");
+        const reply = await api.tabs.sendMessage(sender.tab.id, { protocol: BACKGROUND_PROTOCOL, target: "relay",
+          kind: "material-chunk", requestId: message.requestId, data }, { documentId: sender.documentId });
+        if (!reply?.ok) throw new Error("Download interrupted");
+      });
+      if (result.reason === "signedout") {
+        await update((current) => {
+          if (current.lastSuccess !== state.lastSuccess) return;
+          current.needsLogin = true;
+          current.lastError = "signedout";
+          current.runToken = null;
+        });
+        await schedule();
+        await notify([], true, state.settingsRevision).catch(() => undefined);
+      }
+      return result;
+    }
     if (message.kind === "reminder-state") {
       if (!app) return { ok: false, reason: "forbidden" };
       const view = parseReminderView(message.view);
@@ -260,11 +337,17 @@ export function createBackgroundSync(api, options = {}) {
     }
     if (message.kind === "ack") {
       if (!app) return { ok: false, reason: "forbidden" };
-      return update((state) => {
+      return update((state, extra) => {
         const lease = state.lease;
         if (!lease || lease.owner !== sender.tab.id || lease.id !== message.leaseId || lease.snapshot.revision !== message.revision) return { ok: false, reason: "invalid-lease" };
         const delivered = new Set(lease.ids);
         state.pendingChanges.entries = state.pendingChanges.entries.filter((entry) => !delivered.has(entry.id));
+        if (state.snapshot?.revision === lease.snapshot.revision) {
+          extra[SYLLABI] = null;
+          const saved = new Set(Array.isArray(message.savedSyllabi) ? message.savedSyllabi.slice(0, 60) : []);
+          state.savedSyllabi = syllabusRefs(parseMaterialsIndex(lease.snapshot.materials))
+            .map(ref => ref.key).filter(key => saved.has(key));
+        }
         state.lastAckRevision = lease.snapshot.revision; state.lease = null;
         return { ok: true };
       });

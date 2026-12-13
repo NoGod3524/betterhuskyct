@@ -101,6 +101,7 @@ export function SyncCenter() {
 
           <div className="mt-3">
             <BackgroundSyncButton />
+            {!phone && <p className="mt-2 text-xs leading-5 text-[var(--muted)]">{t(locale, "synccenter.auto")}</p>}
           </div>
 
           <div className="mt-4 border-t border-[var(--line)] pt-4" id="full-sync">
