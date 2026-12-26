@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="190" viewBox="0 0 1080 190" role="img" aria-labelledby="headline">
+  <title id="headline">Just BETTER than HuskyCT.</title>
+  <defs>
+    <linearGradient id="night" x2="1" y2=".4">
+      <stop stop-color="#040e21"/>
+      <stop offset="1" stop-color="#102b58"/>
+    </linearGradient>
+    <linearGradient id="blue">
+      <stop stop-color="#7cbaff"/>
+      <stop offset="1" stop-color="#80e0fa"/>
+    </linearGradient>
+  </defs>
+  <rect width="1080" height="190" rx="22" fill="url(#night)"/>
+  <text x="540" y="118" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="76" letter-spacing="-2" fill="#f8fbff" textLength="942" lengthAdjust="spacingAndGlyphs">Just <tspan fill="url(#blue)" font-size="84" letter-spacing="-2">BETTER</tspan> than HuskyCT.</text>
+  <path d="M224 139 Q367 119 536 135 Q371 132 228 146 Z" fill="url(#blue)"/>
+</svg>

@@ -1,5 +1,7 @@
 # BetterHuskyCT
 
+![Just BETTER than HuskyCT.](./.github/betterhuskyct.svg)
+
 **Your course inbox.** See what changed across your HuskyCT courses, then what is due next. Sync on demand, or let the browser extension check while the app is closed.
 
 **你的课程收件箱。** 先看 HuskyCT 各门课有什么变化，再看接下来要交什么。可以手动同步，也可以让浏览器扩展在应用关闭时检查。
