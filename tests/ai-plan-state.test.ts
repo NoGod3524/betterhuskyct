@@ -3,6 +3,7 @@ import { after, beforeEach, test } from "node:test";
 
 import {
   addFound,
+  decide,
   EMPTY_PLAN_STATE,
   PLAN_DATA_KEY,
   PLAN_STORAGE_KEY,
@@ -13,7 +14,10 @@ import {
   syllabusKey,
   syllabusSignature,
 } from "../src/lib/ai-plan.ts";
-import { saveCustomEvents } from "../src/lib/custom-events.ts";
+import { buildCustomEvent, restoreCustomEvents, saveCustomEvents } from "../src/lib/custom-events.ts";
+import { suggestionToEvent } from "../src/lib/ai-plan-match.ts";
+import { localDay, addDays } from "../src/lib/date-utils.ts";
+import { saveSubscriptions } from "../src/lib/subscriptions.ts";
 import { saveAnnouncements, type Announcement } from "../src/lib/announcements.ts";
 import { DECISIONS_KEY } from "../src/lib/announcement-decisions.ts";
 import { t } from "../src/lib/i18n.ts";
@@ -86,6 +90,56 @@ function failWrites(key: string) {
     else Reflect.deleteProperty(window, "localStorage");
   };
 }
+
+test("the review panel keeps both new quizzes while a day off only goes on the calendar", async () => {
+  const date = localDay(addDays(new Date(), 2));
+  const quiz = { ...dated, date, kind: "quiz" as const, title: "Quiz 1" };
+  const course = { ...meta, sourceCourseId: "_1_1" };
+  saveSubscriptions(window.localStorage, [{
+    id: "feed", name: null, courseId: null, importedAt: AT, events: [{
+      title: quiz.title, course: meta.course, sourceCourseId: course.sourceCourseId, id: "quiz-1",
+      kind: "assignment", allDay: true, dateKey: date, start: date + "T00:00:00Z", end: null, location: null,
+    }],
+  }]);
+  const first = addFound(EMPTY_PLAN_STATE, [
+    quiz, { ...quiz, title: "Quiz 2" }, { ...quiz, title: "No class", kind: "no-class" },
+  ], course);
+  saveSwitchedOn(window.localStorage, addFound(first, [quiz], { ...meta, course: "TEST 2000", sourceCourseId: "_2_1" }));
+  const view = await mount();
+  try {
+    const [duplicate, , off] = first.pending;
+    async function changeDay(id: string, day: string) {
+      const input = view.node.querySelector(`[data-suggestion="${id}"] input[type=date]`)!;
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(input, day);
+      await act(async () => { input.dispatchEvent(new window.Event("input", { bubbles: true })); });
+    }
+    const duplicateRow = view.node.querySelector(`[data-suggestion="${duplicate.id}"]`)!;
+    assert.ok(duplicateRow.textContent?.includes(t("en", "aiPlan.inCalendar")));
+    await changeDay(duplicate.id, localDay(addDays(new Date(), 3)));
+    assert.ok(!duplicateRow.textContent?.includes(t("en", "aiPlan.inCalendar")));
+    await changeDay(duplicate.id, date);
+    await changeDay(off.id, "");
+    const button = [...view.node.querySelectorAll("button")].find((el) => el.textContent === t("en", "aiPlan.add", { count: 3 }));
+    assert.ok(button, view.node.textContent ?? "");
+    await act(async () => button.click());
+    assert.equal(savedPlan().decided[duplicate.id], "dismissed");
+    assert.equal(Object.values(savedPlan().decided).filter((value) => value === "added").length, 3);
+    assert.equal(view.calendar.tasks.length, 4);
+    assert.equal(view.calendar.visibleCount, 3);
+    assert.equal(view.calendar.tasks.find((task) => task.title === "No class")?.kind, "no-class");
+  } finally { await view.close(); }
+});
+
+test("older AI events use the recorded day-off decision, never a guess from the title", () => {
+  const state = addFound(EMPTY_PLAN_STATE, [{ ...dated, title: "No class", kind: "no-class" }], meta);
+  const off = state.pending[0];
+  savePlanState(window.localStorage, decide(state, { [off.id]: "added" }));
+  const old = { ...buildCustomEvent(suggestionToEvent(off, DAY)), kind: "assignment" as const };
+  saveCustomEvents(window.localStorage, [old, { ...old, id: "custom-personal" }]);
+  assert.deepEqual(restoreCustomEvents(window.localStorage).map((task) => task.kind), ["no-class", "assignment"]);
+  window.localStorage.removeItem(PLAN_DATA_KEY);
+  assert.deepEqual(restoreCustomEvents(window.localStorage).map((task) => task.kind), ["assignment", "assignment"]);
+});
 
 test("a full calendar leaves the AI suggestion pending", async () => {
   saveCustomEvents(window.localStorage, Array.from({ length: 500 }, (_, i) => ({

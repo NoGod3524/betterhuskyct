@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import {
   EMPTY_COURSE_BOOK,
@@ -8,7 +8,6 @@ import {
   assignTaskCourse,
   clearTaskCourse,
   removeCourse as removeCourseFromBook,
-  restoreCourseBook,
   saveCourseBook,
   setDefaultCourse as setDefaultInBook,
   updateCourse as updateCourseInBook,
@@ -25,17 +24,6 @@ import {
  */
 export function useCourseBook(save: (write: () => void) => boolean) {
   const [courseBook, setCourseBook] = useState<CourseBook>(EMPTY_COURSE_BOOK);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      try {
-        setCourseBook(restoreCourseBook(window.localStorage));
-      } catch {
-        // Blocked storage: no courses, and the provider says storage failed.
-      }
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, []);
 
   // Course edits are saved on every keystroke, so the code is stored exactly as typed: trimming
   // here would swallow the space in "NRE 1000E".

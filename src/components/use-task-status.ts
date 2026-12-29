@@ -13,7 +13,7 @@ import {
 import { isCustomEventId, restoreCustomEvents } from "@/lib/custom-events";
 import type { GradesSnapshot } from "@/lib/grades";
 import type { TermScope } from "@/lib/terms";
-import { GRADES_CHANGED, openGradesStore } from "@/lib/grades-store";
+import { GRADES_CHANGED, GRADES_STORAGE_KEY, openGradesStore } from "@/lib/grades-store";
 import { t, type Locale } from "@/lib/i18n";
 import { ticksForTasks, type Subscription } from "@/lib/subscriptions";
 import { browserStorage, writeStorageBatch } from "@/lib/storage-batch";
@@ -43,8 +43,10 @@ export function restoreTicks(source: CompletionSource, subscriptions: Subscripti
 
 /** The ticks on events the student added, for the events that are still there. */
 export function restoreCustomTicks(): string[] {
+  const ticks = restoreCompletedTaskIds(window.localStorage, "custom");
+  if (!ticks.size) return [];
   const mine = new Set(restoreCustomEvents(window.localStorage).map((event) => event.id));
-  return [...restoreCompletedTaskIds(window.localStorage, "custom")].filter((id) => mine.has(id));
+  return [...ticks].filter((id) => mine.has(id));
 }
 
 /**
@@ -94,13 +96,18 @@ export function useTaskStatus({
           () => undefined, // blocked storage: nothing is known to be done
         );
     };
+    const changed = (event: StorageEvent) => {
+      if (event.key === null || event.key === GRADES_STORAGE_KEY) read();
+    };
     read();
     window.addEventListener(GRADES_CHANGED, read);
-    window.addEventListener("storage", read);
+    window.addEventListener("storage", changed);
+    window.addEventListener("focus", read);
     return () => {
       alive = false;
       window.removeEventListener(GRADES_CHANGED, read);
-      window.removeEventListener("storage", read);
+      window.removeEventListener("storage", changed);
+      window.removeEventListener("focus", read);
     };
   }, []);
 

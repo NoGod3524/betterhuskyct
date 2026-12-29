@@ -8,6 +8,7 @@ import { useAiPlan, type AiPlanValue } from "@/components/ai-plan-provider";
 import { useCalendar } from "@/components/calendar-provider";
 import { type Suggestion } from "@/lib/ai-plan";
 import { selectedByDefault, suggestionFlags, type SuggestionFlags } from "@/lib/ai-plan-match";
+import { isCustomEventId } from "@/lib/calendar-types";
 import { localDay } from "@/lib/date-utils";
 import { formatDate } from "@/lib/format-date";
 import { t, type Locale, type TranslationKey } from "@/lib/i18n";
@@ -17,7 +18,7 @@ const BUTTON =
 const PRIMARY =
   "inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--navy)] px-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50";
 
-type Row = { suggestion: Suggestion; flags: SuggestionFlags };
+type Row = { suggestion: Suggestion; day: string; flags: SuggestionFlags };
 
 function dayLabel(day: string, time: string | null, locale: Locale): string {
   const [year, month, date] = day.split("-").map(Number);
@@ -36,19 +37,21 @@ export function AiPlanPanel() {
 }
 
 function Panel({ plan }: { plan: AiPlanValue }) {
-  const { locale, tasks, now } = useCalendar();
+  const { locale, tasks, isImported, now } = useCalendar();
   const { enabled, status, pending, enable, disable, checkNow, resolve } = plan;
   const today = localDay(new Date(now));
 
-  const rows: Row[] = useMemo(
-    () => pending.map((suggestion) => ({ suggestion, flags: suggestionFlags(suggestion, tasks, today) })),
-    [pending, tasks, today],
-  );
   // What the student changed; a row they have not touched follows its default.
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   const [days, setDays] = useState<Record<string, string>>({});
+  const rows: Row[] = useMemo(() => {
+    const saved = isImported ? tasks : tasks.filter((task) => isCustomEventId(task.id));
+    return pending.map((suggestion) => {
+      const day = days[suggestion.id] ?? suggestion.date ?? "";
+      return { suggestion, day, flags: suggestionFlags({ ...suggestion, date: day || null }, saved, today) };
+    });
+  }, [pending, isImported, tasks, today, days]);
   const isPicked = (row: Row) => picked[row.suggestion.id] ?? selectedByDefault(row.flags);
-  const dayOf = (row: Row) => days[row.suggestion.id] ?? row.suggestion.date ?? "";
   const pickedCount = rows.filter(isPicked).length;
 
   const byCourse = useMemo(() => {
@@ -61,7 +64,7 @@ function Panel({ plan }: { plan: AiPlanValue }) {
   }, [rows]);
 
   function addPicked() {
-    const added = rows.filter(isPicked).map((row) => ({ id: row.suggestion.id, day: dayOf(row) || null }));
+    const added = rows.filter(isPicked).map((row) => ({ id: row.suggestion.id, day: row.day || null }));
     const dismissed = rows.filter((row) => !isPicked(row)).map((row) => row.suggestion.id);
     if (resolve(added, dismissed)) {
       setPicked({});
@@ -129,8 +132,7 @@ function Panel({ plan }: { plan: AiPlanValue }) {
                 {course ? <h4 className="mb-2 text-sm font-semibold text-[var(--ink)]">{course}</h4> : null}
                 <ul className="space-y-2">
                   {list.map((row) => {
-                    const { suggestion, flags } = row;
-                    const day = dayOf(row);
+                    const { suggestion, flags, day } = row;
                     return (
                       <li
                         key={suggestion.id}
@@ -155,7 +157,10 @@ function Panel({ plan }: { plan: AiPlanValue }) {
                             <input
                               type="date"
                               value={day}
-                              onChange={(event) => setDays((current) => ({ ...current, [suggestion.id]: event.target.value }))}
+                              onChange={(event) => {
+                                const value = event.target.value;
+                                if (value || suggestion.kind !== "no-class") setDays((current) => ({ ...current, [suggestion.id]: value }));
+                              }}
                               aria-label={t(locale, "aiPlan.dateFor", { title: suggestion.title })}
                               className="h-8 rounded-md border border-[var(--line)] bg-[var(--surface)] px-2 text-sm"
                             />

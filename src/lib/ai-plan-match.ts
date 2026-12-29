@@ -1,4 +1,4 @@
-import { similarTitles, type Suggestion } from "./ai-plan.ts";
+import { samePlanCourse, similarTitles, type Suggestion } from "./ai-plan.ts";
 import { isDeadline, type CalendarTask } from "./calendar-types.ts";
 import type { CustomEventInput } from "./custom-events.ts";
 import { localDay, taskDate } from "./date-utils.ts";
@@ -46,7 +46,10 @@ export function suggestionFlags(suggestion: Suggestion, tasks: CalendarTask[], t
   const date = suggestion.date;
   const inCalendar =
     !!date &&
-    tasks.some((task) => isDeadline(task) && localDay(taskDate(task)) === date && similarTitles(task.title, suggestion.title));
+    tasks.some((task) =>
+      (suggestion.kind === "no-class" ? task.kind === "no-class" : isDeadline(task)) &&
+      samePlanCourse(task, suggestion) && localDay(taskDate(task)) === date && similarTitles(task.title, suggestion.title),
+    );
   return { inCalendar, weekday: weekdayMismatch(suggestion), past: !!date && date < today };
 }
 
@@ -73,6 +76,7 @@ export function suggestionToEvent(suggestion: Suggestion, day: string): CustomEv
   return {
     id: `custom-${suggestion.id}`,
     title: suggestion.title,
+    kind: suggestion.kind === "no-class" ? "no-class" : "assignment",
     course: suggestion.course,
     ...(suggestion.sourceCourseId ? { sourceCourseId: suggestion.sourceCourseId } : {}),
     start: localInstant(day, time),

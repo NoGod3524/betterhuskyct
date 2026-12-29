@@ -1,5 +1,5 @@
 import {
-  announcementBatches, announcementKey, announcementSignature, suggestionId,
+  announcementBatches, announcementKey, announcementSignature, samePlanCourse, suggestionId,
   type PlanState, type Suggestion,
 } from "./ai-plan.ts";
 import { extractCandidates, isAddable, type Candidate } from "./announcement-actions.ts";
@@ -34,12 +34,6 @@ const words = (text: string) => text.normalize("NFKC").toLowerCase().replace(/\b
 const day = (item: Candidate) => item.date ? dayKey(item.date) : null;
 
 type Work = { title: string; course: string | null; sourceCourseId?: string; date: string | null };
-
-function sameCourse(left: Work, right: Work): boolean {
-  if (left.sourceCourseId && right.sourceCourseId) return left.sourceCourseId === right.sourceCourseId;
-  const code = (value: string | null) => words(value ?? "").replaceAll(" ", "");
-  return !!code(left.course) && code(left.course) === code(right.course);
-}
 
 const workKey = (item: Work) => JSON.stringify([words(item.title), item.date]);
 
@@ -78,7 +72,7 @@ export function savedWork(tasks: CalendarTask[], undated: UndatedTodo[]) {
   }
   for (const task of tasks) if (isDeadline(task)) remember({ ...task, date: localDay(taskDate(task)) });
   for (const todo of undated) remember({ ...todo, date: null });
-  return { ids, has: (item: Work) => index.get(workKey(item))?.some((task) => sameCourse(task, item)) ?? false };
+  return { ids, has: (item: Work) => index.get(workKey(item))?.some((task) => samePlanCourse(task, item)) ?? false };
 }
 
 type Link = { announcement: Announcement; candidate?: Candidate };
@@ -121,7 +115,10 @@ export function announcementPlan(
       if (decisions.added[candidate.id] || decisions.dismissed[candidate.id] || !isAddable(candidate)) return true;
       const target = { title: candidate.title, course: row.courseCode, sourceCourseId: row.sourceCourseId, date: day(candidate) };
       // Older plans have verdicts but no explicit link to the corresponding rule.
-      if (read && !decisions.restored?.[candidate.id] && state.decided[suggestionId(row.courseCode, candidate.title, target.date)]) return false;
+      if (read && !decisions.restored?.[candidate.id] && (
+        state.decided[suggestionId(row.courseCode, candidate.title, target.date, row.sourceCourseId)] ||
+        state.decided[suggestionId(row.courseCode, candidate.title, target.date)]
+      )) return false;
       return !work.has(target) && !alreadyLinked(row.id, candidate.title, target.date);
     });
     const panel = ruleActions(visible, decisions);

@@ -46,14 +46,13 @@ function FirstRun() {
 }
 
 /**
- * The first page: what changed since the student last looked, then what is due from overdue to the
- * end of the week, in one column. Everything else is a press away on To-do and Courses.
+ * The first page shows changes, overdue work and the next seven calendar days.
  */
 export function TodaySection() {
   const { outlineFor } = useCourseSources();
   const { now, locale, calendarReady, formattedToday, tasks, doneIds, doneLabelFor, toggleTaskCompletion, hasSavedImport } = useCalendar();
   const todo = useMemo(() => buildTodo(tasks, doneIds, now), [tasks, doneIds, now]);
-  const dueCount = DUE.reduce((sum, { key }) => sum + todo.open[key].length, 0);
+  const upcoming = todo.open.today.length + todo.open.tomorrow.length + todo.open.week.length;
 
   return (
     <>
@@ -62,7 +61,7 @@ export function TodaySection() {
         <h1 className="font-display mt-1 text-2xl font-semibold sm:text-[28px] sm:leading-9">{t(locale, "nav.today")}</h1>
         {calendarReady ? (
           <p className="mt-1 text-sm text-[var(--muted)]">
-            {t(locale, "today.summary", { today: todo.open.today.length, overdue: todo.open.overdue.length, week: dueCount })}
+            {t(locale, "today.summary", { today: todo.open.today.length, overdue: todo.open.overdue.length, week: upcoming })}
           </p>
         ) : null}
       </div>
@@ -85,7 +84,7 @@ export function TodaySection() {
 
         {!calendarReady ? (
           <ListSkeleton label={t(locale, "common.loading")} />
-        ) : dueCount === 0 ? (
+        ) : upcoming === 0 && todo.open.overdue.length === 0 ? (
           <div className="mt-3 flex items-center gap-2.5 rounded-lg bg-[var(--success-soft)] px-3.5 py-2.5 text-sm font-medium text-[var(--success)]" role="status">
             <Check size={17} aria-hidden />
             {t(locale, "today.nothingDue")}
