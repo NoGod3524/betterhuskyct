@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { ArrowRight, Bell, CalendarClock, CheckCheck, CircleCheck, FileText, GraduationCap, Megaphone } from "lucide-react";
 
 import { useCalendar } from "@/components/calendar-provider";
 import { withTerm } from "@/lib/terms";
@@ -10,6 +11,16 @@ import { markChangesAsRead, useChanges } from "@/components/use-changes";
 import { CHANGES_RETENTION_DAYS, MAX_CHANGES, type ChangeEntry } from "@/lib/changes";
 import { courseKey, coursePath, tabForPage } from "@/lib/course-key";
 import { intlLocale, t, type Locale, type TranslationKey } from "@/lib/i18n";
+
+const PREVIEW_ICONS = {
+  grade: GraduationCap,
+  "announcement-new": Megaphone,
+  "announcement-edited": Megaphone,
+  "deadline-moved": CalendarClock,
+  "deadline-added": CalendarClock,
+  "file-new": FileText,
+  "done-by-huskyct": CircleCheck,
+};
 
 const KIND_LABELS: Record<ChangeEntry["kind"], TranslationKey> = {
   grade: "changes.kind.grade",
@@ -84,12 +95,13 @@ export function ChangesSection({ preview = false, course = null }: { preview?: b
   }
 
   return (
-    <section className={course ? "mt-4" : "mt-8"} aria-labelledby={course ? undefined : "changes-heading"}>
-      <div className={`flex flex-wrap justify-between gap-4 ${preview || course ? "items-baseline" : "items-end"}`}>
+    <section className={preview ? "today-panel today-changes" : course ? "mt-4" : "mt-8"} aria-labelledby={course ? undefined : "changes-heading"}>
+      <div className={preview ? "today-panel-head" : `flex flex-wrap justify-between gap-4 ${course ? "items-baseline" : "items-end"}`}>
         {course ? <span /> : preview ? (
-          <Heading id="changes-heading" className="text-base font-semibold">
+          <Heading id="changes-heading">
+            <Bell size={19} aria-hidden />
             {t(locale, "changes.previewTitle")}
-            {ready && unread > 0 ? <span className="ml-2 rounded-md bg-[var(--subtle)] px-1.5 py-0.5 text-xs font-medium tabular-nums text-[var(--muted)]">{unread}</span> : null}
+            {ready && unread > 0 ? <span className="today-count">{unread}</span> : null}
           </Heading>
         ) : (
           <div>
@@ -99,15 +111,18 @@ export function ChangesSection({ preview = false, course = null }: { preview?: b
           </div>
         )}
         <div className="flex flex-wrap items-center gap-3">
-          {preview ? <Link href="/changes" className="tap-link text-sm font-semibold text-[var(--link)] hover:underline">{t(locale, "changes.viewAll")}</Link> : null}
-          {ready && unread > 0 ? <button type="button" onClick={() => markRead()} className="btn btn-quiet">{t(locale, "changes.markAllRead")}</button> : null}
+          {ready && unread > 0 ? (
+            <button type="button" onClick={() => markRead()} className={preview ? "tap-link today-link" : "btn btn-quiet"}>
+              {preview && <CheckCheck size={16} aria-hidden />}{t(locale, "changes.markAllRead")}
+            </button>
+          ) : null}
         </div>
       </div>
 
       {unavailable || saveFailed ? <p role="alert" className="mt-4 text-sm text-[var(--danger)]">{t(locale, unavailable ? "changes.unavailable" : "errors.saveFailed")}</p> : null}
 
       {!ready ? <ListSkeleton label={t(locale, "common.loading")} /> : preview && unread === 0 && !unavailable ? (
-        <p className="mt-2 text-sm text-[var(--muted)]">{t(locale, store.entries.length > 0 ? "changes.allRead" : "changes.previewEmpty")}</p>
+        <p className="today-empty">{t(locale, store.entries.length > 0 ? "changes.allRead" : "changes.previewEmpty")}</p>
       ) : course && store.entries.length === 0 && !unavailable ? (
         <p className="mt-2 text-sm text-[var(--muted)]">{t(locale, "changes.courseEmpty")}</p>
       ) : store.entries.length === 0 && !unavailable ? (
@@ -116,37 +131,45 @@ export function ChangesSection({ preview = false, course = null }: { preview?: b
           <p className="mt-1 text-sm text-[var(--muted)]">{t(locale, "changes.emptyBody")}</p>
         </div>
       ) : (
-        <div className={preview ? "mt-3 space-y-4" : "mt-6 space-y-6"}>
+        <div className={preview ? "today-feed" : "mt-6 space-y-6"}>
           {groups.map((entries) => (
             <section key={new Date(entries[0].at).toDateString()}>
-              <DayHeading className="mb-2 text-sm font-semibold">{dayFormat.format(new Date(entries[0].at))}</DayHeading>
-              <ul className="card divide-y divide-[var(--line)] overflow-hidden">
+              <DayHeading className={preview ? undefined : "mb-2 text-sm font-semibold"}>{dayFormat.format(new Date(entries[0].at))}</DayHeading>
+              <ul className={preview ? undefined : "card divide-y divide-[var(--line)] overflow-hidden"}>
                 {entries.map((entry) => {
                   const color = entry.courseCode ? courseColorFor(entry.courseCode) : null;
+                  const Icon = PREVIEW_ICONS[entry.kind];
                   return (
-                    <li key={entry.id} className="flex gap-3 px-4 py-4 sm:px-5">
-                      <span className={`mt-1.5 size-2 shrink-0 rounded-full ${entry.read ? "bg-transparent" : "bg-[var(--blue)]"}`} role={entry.read ? undefined : "img"} aria-label={entry.read ? undefined : t(locale, "changes.unread")} />
+                    <li key={entry.id} className={preview ? "today-entry" : "flex gap-3 px-4 py-4 sm:px-5"}>
+                      {preview ? (
+                        <span className="today-entry-icon" data-kind={entry.kind} role="img" aria-label={t(locale, "changes.unread")}>
+                          <Icon size={17} aria-hidden />
+                        </span>
+                      ) : (
+                        <span className={`mt-1.5 size-2 shrink-0 rounded-full ${entry.read ? "bg-transparent" : "bg-[var(--blue)]"}`} role={entry.read ? undefined : "img"} aria-label={entry.read ? undefined : t(locale, "changes.unread")} />
+                      )}
                       <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--muted)]">
+                        <div className={preview ? "today-entry-meta" : "flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--muted)]"}>
                           {entry.courseCode && !course ? (
                             <span className="inline-flex items-center gap-1.5 rounded bg-[var(--subtle)] px-1.5 py-0.5 font-semibold text-[var(--ink)]">
                               {color ? <span className="size-1.5 rounded-full" style={{ backgroundColor: color }} aria-hidden /> : null}
                               {entry.courseCode}
                             </span>
                           ) : null}
-                          <span>{t(locale, KIND_LABELS[entry.kind])}</span>
+                          <span className={preview ? "today-entry-kind" : undefined}>{t(locale, KIND_LABELS[entry.kind])}</span>
                           <time dateTime={entry.at} className="ml-auto tabular-nums">{timeFormat.format(new Date(entry.at))}</time>
                         </div>
                         <ItemHeading className="mt-1.5 break-words text-[15px] font-semibold leading-6">{entry.title}</ItemHeading>
                         {entry.detail && (entry.detail.from || entry.detail.to) ? (
                           <p className="mt-1 break-words text-sm text-[var(--muted)]">
-                            {entry.detail.from ? detailValue(entry.detail.from, entry.kind, locale) : null}
-                            {entry.detail.from && entry.detail.to ? " → " : null}
-                            {entry.detail.to ? detailValue(entry.detail.to, entry.kind, locale) : null}
+                            {entry.detail.from ? <span>{detailValue(entry.detail.from, entry.kind, locale)}</span> : null}
+                            {entry.detail.to ? (
+                              <span>{entry.detail.from ? " → " : null}{detailValue(entry.detail.to, entry.kind, locale)}</span>
+                            ) : null}
                           </p>
                         ) : null}
                         {entry.detail?.text ? <p className="mt-1 whitespace-pre-line break-words text-sm text-[var(--muted)]">{entry.detail.text}</p> : null}
-                        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold text-[var(--link)]">
+                        <div className={preview ? "today-entry-actions" : "mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold text-[var(--link)]"}>
                           {entry.ref ? <Link href={withTerm(changeHref(entry)!, scope.selected)} className="tap-link hover:underline">{t(locale, "changes.openPage", { page: t(locale, PAGE_LABELS[entry.ref.page]) })}</Link> : null}
                           {!entry.read ? <button type="button" onClick={() => markRead([entry.id])} aria-label={t(locale, "changes.markReadLabel", { title: entry.title })} className="tap-link hover:underline">{t(locale, "changes.markRead")}</button> : null}
                         </div>
@@ -158,6 +181,11 @@ export function ChangesSection({ preview = false, course = null }: { preview?: b
             </section>
           ))}
         </div>
+      )}
+      {preview && (
+        <Link href="/changes" className="tap-link today-link today-history">
+          {t(locale, "changes.viewAll")}<ArrowRight size={16} aria-hidden />
+        </Link>
       )}
     </section>
   );

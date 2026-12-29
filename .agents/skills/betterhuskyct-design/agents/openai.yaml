@@ -1,0 +1,4 @@
+interface:
+  display_name: "BetterHuskyCT 前端设计"
+  short_description: "按项目设计规范实现双语页面，并在手机、平板和桌面截图复核"
+  default_prompt: "Use $betterhuskyct-design to update a BetterHuskyCT page and verify the result with responsive screenshots."

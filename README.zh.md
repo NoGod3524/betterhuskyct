@@ -154,6 +154,7 @@ src/
 │  ├─ courses/page.tsx                           # /courses       所有课程
 │  ├─ courses/[slug]/page.tsx                    # /courses/cse-2050  单门课，标签在 ?tab=
 │  ├─ globals.css, icon.tsx                      # 样式；应用图标
+│  ├─ design-tokens.css, today.css               # 设计变量与今天页样式
 ├─ components/
 │  ├─ calendar-provider.tsx                      # 根布局里的应用状态：订阅、公告、应用一次同步
 │  ├─ use-course-book.ts                         # 学生命名的课程，以及每个任务属于哪门课
