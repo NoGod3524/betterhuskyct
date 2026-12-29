@@ -135,13 +135,18 @@ test("Today keeps overdue work visible without counting it in the next seven day
   const view = await mountTodo({ today: true, grades: GRADES, extra: [
     { id: "later", title: "Next month", course: "MATH 1070Q", start: inDays(12) },
   ] });
+  const visibleCounts = () => [...view.container.querySelectorAll(".today-stats strong")].map((node) => node.textContent);
   try {
     for (const locale of ["en", "zh-CN"] as const) {
       await act(async () => view.calendar.changeLocale(locale));
       assert.ok(view.text().includes(t(locale, "today.summary", { today: 0, overdue: 1, week: 2 })));
+      assert.deepEqual(visibleCounts(), ["0", "1", "2"]);
+      assert.equal(view.container.querySelector('a[href="/tasks"]')?.textContent, t(locale, "today.allTasks"));
+      assert.deepEqual([...view.container.querySelectorAll("h2")].map((node) => node.id), ["due-heading", "changes-heading"]);
     }
     for (const title of ["Essay draft", "Section 4.3 Homework"]) await view.click(view.checkbox(title));
     assert.ok(view.text().includes(t("zh-CN", "today.summary", { today: 0, overdue: 1, week: 0 })));
+    assert.deepEqual(visibleCounts(), ["0", "1", "0"]);
     assert.ok(view.checkbox("Reading response"));
     assert.ok(!view.text().includes(t("zh-CN", "today.nothingDue")));
   } finally { await view.unmount(); }
@@ -245,6 +250,7 @@ test("seven day buttons filter the main cards once and combine with a course in 
     { id: "lab", title: "Lab report", course: "SOCI 1501", start: inDays(4, 15) },
   ] });
   try {
+    assert.deepEqual([...view.container.querySelectorAll("h1")].map((node) => node.textContent), [t("en", "todo.heading")]);
     const buttons = () => [...view.container.querySelectorAll('[role="group"][aria-label="Due in the next 7 days"] button')];
     const titles = () => [...view.container.querySelectorAll("article input[type=checkbox]")].map((box) => box.getAttribute("aria-label"));
     assert.equal(buttons().length, 7);

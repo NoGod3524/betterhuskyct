@@ -162,6 +162,7 @@ async function importOneTask() {
 
 test("the grid shows the month the provider opened on, with a cell per weekday", async () => {
   const view = await render();
+  assert.deepEqual([...view.container.querySelectorAll("h1")].map((node) => node.textContent), [t("en", "nav.calendar")]);
   assert.ok(view.text().includes("September 2026"));
   await view.unmount();
 });
@@ -172,6 +173,7 @@ test("today's cell carries its own real date, not shifted by where in the month 
   // today's own date instead of from the month's 1st, shifting every cell by
   // however many days into the month today happens to be.
   const view = await render();
+  assert.equal(view.container.querySelector('[aria-current="date"]')?.textContent, "16");
   await view.openTodayDetail();
   assert.ok(view.text().includes("Wednesday"), `expected today's day-detail to say Wednesday, got: ${view.text()}`);
   await view.unmount();

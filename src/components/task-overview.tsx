@@ -14,7 +14,7 @@ export function TaskOverview({ days, selected, onChange, locale }: {
   const weekday = new Intl.DateTimeFormat(intlLocale(locale), { weekday: "short" });
   const label = t(locale, "overview.next7");
   return (
-    <div className="mt-4 max-w-xl">
+    <div className="bh-panel bh-overview">
       <div className="flex min-h-7 items-center justify-between gap-2 text-xs">
         <span className="font-semibold">{label}</span>
         {selected && (
@@ -23,7 +23,7 @@ export function TaskOverview({ days, selected, onChange, locale }: {
           </button>
         )}
       </div>
-      <div role="group" aria-label={label} className="mt-1 grid grid-cols-7 gap-1 rounded-xl bg-[var(--subtle)] p-1">
+      <div role="group" aria-label={label} className="mt-1 grid grid-cols-7 rounded-lg bg-[var(--subtle)]">
         {days.map(({ key, date, tasks }, index) => {
           const active = key === selected?.key;
           const count = tasks.length;
@@ -31,8 +31,8 @@ export function TaskOverview({ days, selected, onChange, locale }: {
           return (
             <button key={key} type="button" aria-pressed={active} aria-label={title} title={title}
               onClick={() => onChange(active ? null : key)}
-              className={`flex min-w-0 flex-col items-center gap-1 rounded-lg py-1.5 text-xs tabular-nums transition focus-visible:outline-2 focus-visible:outline-[var(--blue)] ${
-                active ? "bg-[var(--ink)] text-[var(--surface)]" : "hover:bg-[var(--surface)]"
+              className={`flex min-w-0 flex-col items-center gap-1 rounded-md py-1.5 text-xs tabular-nums transition focus-visible:outline-2 focus-visible:outline-[var(--blue)] ${
+                active ? "bg-[var(--blue)] text-white" : "hover:bg-[var(--surface)]"
               }`}>
               <span className="font-semibold">{count}</span>
               <span aria-hidden className="flex h-6 items-end">

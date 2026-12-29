@@ -5,12 +5,14 @@ import {
   Download,
   ExternalLink,
   Archive,
+  Files,
   FolderDown,
   PlayCircle,
   Trash2,
   Wrench,
 } from "lucide-react";
 
+import { PageHeader } from "@/components/page-header";
 import { useCalendar } from "@/components/calendar-provider";
 import { scopedMaterials } from "@/lib/terms";
 import { useMaterialsExport } from "@/components/use-materials-export";
@@ -269,16 +271,14 @@ export function MaterialsSection({
   }
 
   return (
-    <section className={course ? "mt-4" : "mt-10"} aria-labelledby={course ? undefined : "materials-heading"}>
-      {course ? null : <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="eyebrow">{t(locale, "materials.eyebrow")}</p>
-          <h2 id="materials-heading" className="font-display mt-1 text-2xl font-semibold">
-            {t(locale, "materials.title")}
-          </h2>
-          <p className="mt-2 max-w-2xl text-sm text-[var(--muted)]">{t(locale, "materials.description")}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
+    <section className={course ? "mt-4" : "bh-page"} aria-labelledby={course ? undefined : "materials-heading"}>
+      {!course && (
+        <PageHeader
+          icon={Files}
+          id="materials-heading"
+          title={t(locale, "materials.title")}
+          description={t(locale, "materials.description")}
+        >
           {counts.received > 0 ? (
             <>
               {writePicker ? (
@@ -313,8 +313,8 @@ export function MaterialsSection({
               {t(locale, "materials.clear")}
             </button>
           ) : null}
-        </div>
-      </div>}
+        </PageHeader>
+      )}
 
       {receive.phase === "connected" || receive.phase === "receiving" ? (
         <p className="mt-4 rounded-lg bg-[var(--accent-soft)] px-3.5 py-2.5 text-sm font-medium text-[var(--accent-ink)]" role="status">
@@ -338,7 +338,7 @@ export function MaterialsSection({
       {!ready ? (
         <ListSkeleton label={t(locale, "common.loading")} />
       ) : shown.length === 0 ? (
-        <div className="mt-4 rounded-xl border border-dashed border-[var(--line-strong)] p-6">
+        <div className="bh-placeholder mt-4">
           <p className="text-sm font-semibold">{t(locale, "materials.emptyTitle")}</p>
           <p className="mt-1 text-sm text-[var(--muted)]">{t(locale, "materials.emptyBody")}</p>
           <button type="button" onClick={openSyncCenter} className="tap-link mt-3 inline-flex text-sm font-semibold text-[var(--link)] hover:underline">
@@ -347,19 +347,23 @@ export function MaterialsSection({
         </div>
       ) : (
         <>
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            {course ? null : <><Chip active={courseFilter === null} onClick={() => setCourseFilter(null)}>
-              {t(locale, "materials.allCourses")}
-            </Chip>
-            {courses.map((course) => (
-              <Chip key={course.id} active={courseFilter === course.id} onClick={() => setCourseFilter(course.id)}>
-                {courseColorFor(course.code ?? undefined) ? (
-                  <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: courseColorFor(course.code ?? undefined)! }} aria-hidden />
-                ) : null}
-                {course.code ?? course.id}
-                <span className="opacity-70">{course.files.length}</span>
+          {!course && (
+            <div className="bh-filters">
+              <Chip active={courseFilter === null} onClick={() => setCourseFilter(null)}>
+                {t(locale, "materials.allCourses")}
               </Chip>
-            ))}</>}
+              {courses.map((course) => (
+                <Chip key={course.id} active={courseFilter === course.id} onClick={() => setCourseFilter(course.id)}>
+                  {courseColorFor(course.code ?? undefined) ? (
+                    <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: courseColorFor(course.code ?? undefined)! }} aria-hidden />
+                  ) : null}
+                  {course.code ?? course.id}
+                  <span className="opacity-70">{course.files.length}</span>
+                </Chip>
+              ))}
+            </div>
+          )}
+          <div className="mt-4 flex flex-wrap items-center gap-2">
             <span className="text-xs text-[var(--muted)]">
               {t(locale, "materials.summary", { received: counts.received, files: counts.fileCount })}
               {usage !== null ? " · " + t(locale, "materials.usage", { used: formatBytes(usage) }) : ""}
@@ -388,12 +392,12 @@ export function MaterialsSection({
               const fresh = demo ? 0 : course.files.filter((file) => fileState(course, file.key).fresh).length;
               const group = (name: string) => groupKeyOf(course.id, name);
               return (
-                <article key={course.id} className="card overflow-hidden">
+                <article key={course.id} className="bh-panel bh-materials">
                   <div className="flex items-center pr-3">
                   <Toggle
                     open={courseOpen}
                     onToggle={() => toggle(courseKey)}
-                    className="flex-1 px-5 py-3.5 hover:bg-[var(--subtle)]"
+                    className="flex-1 px-4 py-3.5"
                     icon={
                       <span
                         className="size-2.5 shrink-0 rounded-full bg-[var(--blue)]"
@@ -420,7 +424,7 @@ export function MaterialsSection({
                   </div>
 
                   {courseOpen ? (
-                    <div className="rise-in border-t border-[var(--line)] px-5 pb-4">
+                    <div className="rise-in border-t border-[var(--line)] px-4 pb-4">
                       <SyllabusSummaryCard courseId={course.id} locale={locale} />
                       <FolderView
                         node={folderTree(course.files)}
@@ -441,10 +445,10 @@ export function MaterialsSection({
                                 {available ? (
                                   <button type="button" disabled={!!downloading} onClick={() => void downloadFile(ref)}
                                     aria-label={t(locale, "materials.getFile", { name: ref.title })}
-                                    className="truncate text-left font-medium text-[var(--link)] hover:underline disabled:opacity-60">
+                                    className="min-w-0 break-words text-left font-medium text-[var(--link)] hover:underline disabled:opacity-60">
                                     {ref.title}
                                   </button>
-                                ) : <span className="truncate">{file?.name ?? ref.title}</span>}
+                                ) : <span className="min-w-0 break-words">{file?.name ?? ref.title}</span>}
                                 {!demo && read.fresh ? <span className="shrink-0 rounded bg-[var(--warning-soft)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--warning)]">{t(locale, "seen.new")}</span> : null}
                                 {file ? <span className="shrink-0 text-xs tabular-nums text-[var(--muted)]">{formatBytes(file.size)}</span> : null}
                               </span>

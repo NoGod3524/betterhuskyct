@@ -5,27 +5,36 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Offline · BetterHuskyCT</title>
   <style>
-    :root { color-scheme: light dark; --bg: #f8fafc; --ink: #0f172a; --muted: #475569; --blue: #2563eb; }
-    @media (prefers-color-scheme: dark) { :root { --bg: #0b1220; --ink: #e5e7eb; --muted: #94a3b8; --blue: #60a5fa; } }
+    /* This fallback must render without any network or cached style sheets. */
+    :root { color-scheme: light dark; --bg: #f8f9fb; --panel: #fff; --ink: #0f172a; --muted: #5d6b7f; --blue: #2563eb; --soft: #eef3fd; --line: #e6e8ec; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #0b0e14; --panel: #12161f; --ink: #e5e9f0; --muted: #8b95a7; --blue: #7fb0f5; --soft: #172238; --line: #222936; }
+    }
     * { box-sizing: border-box; }
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; background: var(--bg); color: var(--ink); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
-    main { max-width: 30rem; }
-    h1 { margin: 0 0 8px; font-size: 1.5rem; letter-spacing: -0.02em; }
-    p { margin: 0 0 12px; color: var(--muted); }
-    a { color: var(--blue); font-weight: 600; }
-    .zh { margin-top: 20px; padding-top: 20px; border-top: 1px solid color-mix(in srgb, var(--muted) 30%, transparent); }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px; background: var(--bg); color: var(--ink); font: 0.875rem/1.5 system-ui, "Segoe UI", "Microsoft YaHei", sans-serif; }
+    main { max-width: 34rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+    header { border-radius: 12px 12px 0 0; padding: 16px 24px; color: var(--blue); font-weight: 600; background: var(--soft); }
+    section { padding: 20px 24px 12px; }
+    section + section { border-top: 1px solid var(--line); }
+    h1, h2 { margin: 0; font-size: 1.5rem; line-height: 2rem; font-weight: 600; letter-spacing: -0.02em; }
+    p { margin: 8px 0 0; color: var(--muted); }
+    a { display: inline-flex; align-items: center; min-height: 44px; color: var(--blue); font-weight: 600; text-underline-offset: 3px; }
+    a:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
   </style>
 </head>
 <body>
   <main>
-    <h1>You are offline</h1>
-    <p>This page was not opened while you were online, so there is no copy of it here. The pages you have opened before still work offline.</p>
-    <p><a href="/">Go to the home page</a></p>
-    <div class="zh" lang="zh-CN">
-      <h1>你现在没有网络</h1>
+    <header>BetterHuskyCT</header>
+    <section>
+      <h1>You are offline</h1>
+      <p>This page was not opened while you were online, so there is no copy of it here. The pages you have opened before still work offline.</p>
+      <p><a href="/">Go to the home page</a></p>
+    </section>
+    <section lang="zh-CN">
+      <h2>你现在没有网络</h2>
       <p>这个页面没有在联网时打开过，所以这里没有它的副本。之前打开过的页面，离线时仍然可以使用。</p>
       <p><a href="/">回到首页</a></p>
-    </div>
+    </section>
   </main>
 </body>
 </html>

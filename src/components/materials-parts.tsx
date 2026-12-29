@@ -22,9 +22,7 @@ export function Chip({ active, onClick, children }: { active: boolean; onClick: 
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition ${
-        active ? "bg-[var(--ink)] text-[var(--surface)]" : "border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--subtle)]"
-      }`}
+      className="bh-filter"
     >
       {children}
     </button>
@@ -161,8 +159,10 @@ export function Toggle({
         aria-hidden
       />
       {icon}
-      <span className="min-w-0 truncate">{title}</span>
-      {detail ? <span className="shrink-0 text-xs tabular-nums text-[var(--muted)]">{detail}</span> : null}
+      <span className="bh-file-label">
+        <span>{title}</span>
+        {detail && <span className="text-xs tabular-nums text-[var(--muted)]">{detail}</span>}
+      </span>
     </button>
   );
 }
@@ -195,11 +195,11 @@ export function LinkGroup({
             <li key={i} className="flex min-w-0 items-center gap-2.5 text-sm">
               {icon}
               {item.url ? (
-                <a href={item.url} target="_blank" rel="noreferrer" className="truncate text-[var(--link)] hover:underline">
+                <a href={item.url} target="_blank" rel="noreferrer" className="min-w-0 break-words text-[var(--link)] hover:underline">
                   {item.title}
                 </a>
               ) : (
-                <span className="truncate">{item.title}</span>
+                <span className="min-w-0 break-words">{item.title}</span>
               )}
               {item.path.length ? <span className="shrink-0 text-xs text-[var(--muted)]">{item.path.join(" / ")}</span> : null}
             </li>

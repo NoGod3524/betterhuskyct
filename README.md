@@ -265,6 +265,8 @@ src/
 │  ├─ courses/page.tsx                           # /courses       every course · /courses 所有课程
 │  ├─ courses/[slug]/page.tsx                    # /courses/cse-2050  one course, its tab in ?tab= · /courses/cse-2050 单门课，标签在 ?tab=
 │  ├─ globals.css, icon.tsx                      # Styles; the app icon · 样式；应用图标
+│  ├─ design-tokens.css, today.css               # Design tokens and Today styles · 设计变量与今天页样式
+│  ├─ workspace.css                              # Shared page headers, panels, lists and controls · 共用页头、面板、列表和控件
 ├─ components/
 │  ├─ calendar-provider.tsx                      # App state in the root layout: feeds, announcements, applying a sync · 根布局里的应用状态：订阅、公告、应用一次同步
 │  ├─ use-course-book.ts                         # The courses the student named, and which task is whose · 学生命名的课程，以及每个任务属于哪门课
@@ -282,6 +284,7 @@ src/
 │  ├─ mobile-nav.tsx                             # The phone's bottom bar of the four sections · 手机底栏的四个分区
 │  ├─ search-palette.tsx                         # Ctrl+K search over tasks, announcements, files and grades · Ctrl+K，搜索任务、公告、文件和成绩
 │  ├─ today-section.tsx                          # Today: first-run steps, new changes, what is due · 今天：首次使用步骤、新变化、要交的
+│  ├─ page-header.tsx                            # Shared title, description and actions · 共用页面标题、说明与操作
 │  ├─ courses-section.tsx                        # /courses: one card per course, with what is new and next · /courses：每门课一张卡片，显示新变化和下一个截止
 │  ├─ course-page.tsx                            # One course's page: activity, work, announcements, files, grades · 单门课的页面：动态、作业、公告、课件、成绩
 │  ├─ use-course-list.ts                         # Every course by code, gathered from all the data · 从所有数据里按课程代码汇总出的课程列表

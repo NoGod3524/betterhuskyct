@@ -8,9 +8,11 @@ import { t } from "@/lib/i18n";
 export function DemoNote() {
   const { locale } = useCalendar();
   return (
-    <p className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[var(--muted)]">
-      <span className="rounded-md bg-[var(--accent-soft)] px-2 py-0.5 text-xs font-medium text-[var(--accent-ink)]">{t(locale, "actions.demoPreview")}</span>
-      {t(locale, "demo.sectionNote")}
+    <p className="bh-demo">
+      <span>
+        <span className="bh-count">{t(locale, "actions.demoPreview")}</span>
+        {t(locale, "demo.sectionNote")}
+      </span>
       <button type="button" onClick={openSyncCenter} className="tap-link font-semibold text-[var(--link)] hover:underline">
         {t(locale, "demo.syncCta")}
       </button>

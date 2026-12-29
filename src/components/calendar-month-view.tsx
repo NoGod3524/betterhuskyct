@@ -1,8 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, GraduationCap, Plus, RotateCcw, X } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, GraduationCap, Plus, RotateCcw, X } from "lucide-react";
 
+import { PageHeader } from "@/components/page-header";
 import { EventForm, type EventFormTarget } from "@/components/calendar-event-form";
 import { useCalendar } from "@/components/calendar-provider";
 import { ListSkeleton } from "@/components/list-skeleton";
@@ -141,9 +142,13 @@ function CalendarMonthContents({ fetchAcademic }: CalendarMonthProps) {
   }
 
   return (
-    <section className="card mt-6 overflow-hidden">
-      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--line)] px-4 py-3 sm:px-5">
-        <h2 className="font-display min-w-0 flex-1 text-lg font-semibold">{monthLabel}</h2>
+    <section className="bh-page" aria-labelledby="calendar-heading">
+      <PageHeader
+        icon={CalendarDays}
+        id="calendar-heading"
+        title={t(locale, "nav.calendar")}
+        description={<h2 className="bh-month" aria-live="polite">{monthLabel}</h2>}
+      >
         <button
           type="button"
           onClick={() => setCursor(startOfLocalDay(now))}
@@ -156,7 +161,7 @@ function CalendarMonthContents({ fetchAcademic }: CalendarMonthProps) {
             type="button"
             aria-label={t(locale, "calendar.prevMonth")}
             onClick={() => setCursor((prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1))}
-            className="btn btn-quiet w-8 px-0"
+            className="tap-icon btn btn-quiet w-8 px-0"
           >
             <ChevronLeft size={16} />
           </button>
@@ -164,7 +169,7 @@ function CalendarMonthContents({ fetchAcademic }: CalendarMonthProps) {
             type="button"
             aria-label={t(locale, "calendar.nextMonth")}
             onClick={() => setCursor((prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1))}
-            className="btn btn-quiet w-8 px-0"
+            className="tap-icon btn btn-quiet w-8 px-0"
           >
             <ChevronRight size={16} />
           </button>
@@ -188,124 +193,114 @@ function CalendarMonthContents({ fetchAcademic }: CalendarMonthProps) {
             {t(locale, "calendar.restoreAll")}
           </button>
         ) : null}
-      </div>
+      </PageHeader>
 
       {formError && !editing ? <p role="alert" className="px-4 py-2 text-sm text-[var(--warning)]">{formError}</p> : null}
 
-      <div className="grid grid-cols-7 border-b border-[var(--line)] bg-[var(--canvas)] text-[11px] font-medium text-[var(--muted)]">
-        {weekdayLabels.map((label) => (
-          <div key={label} className="px-2 py-2 sm:px-3">
-            {label}
-          </div>
-        ))}
-      </div>
+      <div className="bh-panel bh-calendar mt-4">
+        <div className="grid grid-cols-7 border-b border-[var(--line)] bg-[var(--subtle)] text-xs font-semibold text-[var(--muted)]">
+          {weekdayLabels.map((label) => (
+            <div key={label} className="py-2 text-center sm:px-3 sm:text-left">
+              {label}
+            </div>
+          ))}
+        </div>
 
-      <div className="grid grid-cols-7">
-        {days.map((date) => {
-          const key = localDay(date);
-          const inMonth = date.getMonth() === cursor.getMonth();
-          const events = eventsByDay.get(key) ?? [];
-          const visible = events.slice(0, MAX_VISIBLE_PER_DAY);
-          const hidden = events.length - visible.length;
-          const school = schoolDays.get(key) ?? [];
-          // A break, finals or a deadline colours the whole day, so it shows even on a phone.
-          const schoolMajor = school.some((event) => event.importance === "major");
+        <div className="grid grid-cols-7">
+          {days.map((date) => {
+            const key = localDay(date);
+            const inMonth = date.getMonth() === cursor.getMonth();
+            const events = eventsByDay.get(key) ?? [];
+            const visible = events.slice(0, MAX_VISIBLE_PER_DAY);
+            const hidden = events.length - visible.length;
+            const school = schoolDays.get(key) ?? [];
+            // A break, finals or a deadline colours the whole day, so it shows even on a phone.
+            const schoolMajor = school.some((event) => event.importance === "major");
 
-          return (
-            <div
-              key={key}
-              data-day={key}
-              data-school={schoolMajor ? "major" : undefined}
-              className={`group/day min-h-[60px] border-b border-r border-[var(--line)] p-1 [&:nth-child(7n)]:border-r-0 sm:min-h-[116px] sm:p-1.5 ${
-                inMonth ? "" : "bg-[var(--canvas)]"
-              } ${schoolMajor ? "shadow-[inset_0_2px_0_var(--warning)]" : ""}`}
-            >
-              <div className="flex items-center justify-between">
-                {/* The number itself opens the full day, titles and all — the
-                    one dependable way in once a narrow phone has truncated
-                    every pill below it to a few characters. */}
-                <button
-                  type="button"
-                  onClick={() => setDayDetail(key)}
-                  aria-label={t(locale, "calendar.dayHeading", { date: longDate(date, locale) })}
-                  className={`inline-flex size-6 items-center justify-center rounded-full text-xs font-semibold transition ${
-                    key === todayKey
-                      ? "bg-[var(--blue)] text-white"
-                      : inMonth
-                        ? "text-[var(--ink)] hover:bg-[var(--subtle)]"
-                        : "text-[var(--muted)] opacity-60 hover:bg-[var(--subtle)]"
-                  }`}
-                >
-                  {date.getDate()}
-                </button>
-                <button
-                  type="button"
-                  aria-label={t(locale, "calendar.addEvent")}
-                  onClick={() => openAdd(date)}
-                  className="grid size-5 shrink-0 place-items-center rounded text-[var(--muted)] transition [@media(hover:hover)]:opacity-0 group-hover/day:opacity-100 hover:bg-[var(--subtle)] hover:text-[var(--blue)] focus-visible:opacity-100"
-                >
-                  <Plus size={13} />
-                </button>
-              </div>
-
-              {/* A phone has no room for titles in a seven-column grid, so
-                  there it shows one dot per event and the whole cell opens
-                  the day. From `sm` up the titles are shown in place. */}
-              {events.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setDayDetail(key)}
-                  aria-hidden="true"
-                  tabIndex={-1}
-                  className="mt-1 flex w-full flex-wrap items-center justify-center gap-0.5 sm:hidden"
-                >
-                  {events.slice(0, MAX_DOTS).map((task) => (
-                    <span
-                      key={task.id}
-                      className="size-1.5 rounded-full bg-[var(--blue)]"
-                      style={colorOf(task) ? { backgroundColor: colorOf(task)! } : undefined}
-                    />
-                  ))}
-                </button>
-              )}
-
-              <div className="mt-1 hidden space-y-1 sm:block">
-                {school.map((event) => (
-                  <SchoolDateLabel key={event.id} event={event} continued={event.start < key && date.getDay() !== 0} />
-                ))}
-                {visible.map((task) => {
-                  const edited = !isCustomEventId(task.id) && isEventEdited(task.id);
-                  return (
-                    <button
-                      key={task.id}
-                      type="button"
-                      onClick={() => openEdit(task)}
-                      className="block w-full truncate rounded px-1.5 py-0.5 text-left text-[11px] font-medium bg-[var(--accent-soft)] text-[var(--accent-ink)] transition hover:brightness-95"
-                      style={colorOf(task) ? chipStyle(colorOf(task)!) : undefined}
-                      data-course-color={colorOf(task) ?? undefined}
-                      title={task.title}
-                    >
-                      {!task.allDay && (
-                        <span className="tabular-nums opacity-70">{toTimeInput(new Date(task.start))} </span>
-                      )}
-                      {task.title}
-                      {edited && <span className="ml-1 text-[var(--warning)]">•</span>}
-                    </button>
-                  );
-                })}
-                {hidden > 0 && (
+            return (
+              <div
+                key={key}
+                data-day={key}
+                data-school={schoolMajor ? "major" : undefined}
+                className={`group/day min-w-0 min-h-[60px] border-b border-r border-[var(--line)] p-1 [&:nth-child(7n)]:border-r-0 sm:min-h-[116px] sm:p-1.5 ${
+                  inMonth ? "" : "bg-[var(--canvas)]"
+                } ${schoolMajor ? "shadow-[inset_0_2px_0_var(--warning)]" : ""}`}
+              >
+                <div className="bh-day-actions flex items-center justify-between">
+                  {/* The date opens the full day on every screen. On phones the
+                      event dots are part of this same touch target. */}
                   <button
                     type="button"
                     onClick={() => setDayDetail(key)}
-                    className="block w-full truncate rounded px-1.5 py-0.5 text-left text-[11px] font-medium text-[var(--muted)] hover:text-[var(--ink)]"
+                    aria-current={key === todayKey ? "date" : undefined}
+                    aria-label={t(locale, "calendar.dayHeading", { date: longDate(date, locale) })}
+                    className={`inline-flex bh-day size-6 flex-col items-center justify-center rounded-full text-xs font-semibold transition ${
+                      key === todayKey
+                        ? "bg-[var(--blue)] text-white"
+                        : inMonth
+                          ? "text-[var(--ink)] hover:bg-[var(--subtle)]"
+                          : "text-[var(--muted)] hover:bg-[var(--subtle)]"
+                    }`}
                   >
-                    {t(locale, "calendar.moreEvents", { count: hidden })}
+                    <span className="bh-day-number">{date.getDate()}</span>
+                    <span aria-hidden className="mt-0.5 flex h-1.5 items-center justify-center gap-0.5 sm:hidden">
+                      {events.slice(0, MAX_DOTS).map((task) => (
+                        <span
+                          key={task.id}
+                          className="size-1.5 rounded-full bg-[var(--blue)]"
+                          style={colorOf(task) ? { backgroundColor: colorOf(task)! } : undefined}
+                        />
+                      ))}
+                    </span>
                   </button>
-                )}
+                  <button
+                    type="button"
+                    aria-label={t(locale, "calendar.addEvent")}
+                    onClick={() => openAdd(date)}
+                    className="grid bh-add size-5 shrink-0 place-items-center rounded text-[var(--muted)] transition [@media(hover:hover)]:opacity-0 group-hover/day:opacity-100 hover:bg-[var(--subtle)] hover:text-[var(--blue)] focus-visible:opacity-100"
+                  >
+                    <Plus size={13} />
+                  </button>
+                </div>
+
+                <div className="mt-1 hidden space-y-1 sm:block">
+                  {school.map((event) => (
+                    <SchoolDateLabel key={event.id} event={event} continued={event.start < key && date.getDay() !== 0} />
+                  ))}
+                  {visible.map((task) => {
+                    const edited = !isCustomEventId(task.id) && isEventEdited(task.id);
+                    return (
+                      <button
+                        key={task.id}
+                        type="button"
+                        onClick={() => openEdit(task)}
+                        className="block w-full truncate rounded px-1.5 py-0.5 text-left text-[11px] font-medium bg-[var(--accent-soft)] text-[var(--accent-ink)] transition hover:brightness-95"
+                        style={colorOf(task) ? chipStyle(colorOf(task)!) : undefined}
+                        data-course-color={colorOf(task) ?? undefined}
+                        title={task.title}
+                      >
+                        {!task.allDay && (
+                          <span className="tabular-nums opacity-70">{toTimeInput(new Date(task.start))} </span>
+                        )}
+                        {task.title}
+                        {edited && <span className="ml-1 text-[var(--warning)]">•</span>}
+                      </button>
+                    );
+                  })}
+                  {hidden > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setDayDetail(key)}
+                      className="block w-full truncate rounded px-1.5 py-0.5 text-left text-[11px] font-medium text-[var(--muted)] hover:text-[var(--ink)]"
+                    >
+                      {t(locale, "calendar.moreEvents", { count: hidden })}
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
 
       {dayDetail &&
@@ -328,7 +323,7 @@ function CalendarMonthContents({ fetchAcademic }: CalendarMonthProps) {
                     type="button"
                     aria-label={t(locale, "calendar.cancel")}
                     onClick={() => setDayDetail(null)}
-                    className="grid size-8 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--subtle)]"
+                    className="tap-icon grid size-8 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--subtle)]"
                   >
                     <X size={16} />
                   </button>

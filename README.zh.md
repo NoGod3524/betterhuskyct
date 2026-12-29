@@ -154,6 +154,8 @@ src/
 │  ├─ courses/page.tsx                           # /courses       所有课程
 │  ├─ courses/[slug]/page.tsx                    # /courses/cse-2050  单门课，标签在 ?tab=
 │  ├─ globals.css, icon.tsx                      # 样式；应用图标
+│  ├─ design-tokens.css, today.css               # 设计变量与今天页样式
+│  ├─ workspace.css                              # 共用页头、面板、列表和控件
 ├─ components/
 │  ├─ calendar-provider.tsx                      # 根布局里的应用状态：订阅、公告、应用一次同步
 │  ├─ use-course-book.ts                         # 学生命名的课程，以及每个任务属于哪门课
@@ -171,6 +173,7 @@ src/
 │  ├─ mobile-nav.tsx                             # 手机底栏的四个分区
 │  ├─ search-palette.tsx                         # Ctrl+K，搜索任务、公告、文件和成绩
 │  ├─ today-section.tsx                          # 今天：首次使用步骤、新变化、要交的
+│  ├─ page-header.tsx                            # 共用页面标题、说明与操作
 │  ├─ courses-section.tsx                        # /courses：每门课一张卡片，显示新变化和下一个截止
 │  ├─ course-page.tsx                            # 单门课的页面：动态、作业、公告、课件、成绩
 │  ├─ use-course-list.ts                         # 从所有数据里按课程代码汇总出的课程列表

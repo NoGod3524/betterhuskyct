@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { Download, Send, Upload } from "lucide-react";
+import { DatabaseBackup, Download, Send, Upload } from "lucide-react";
 
+import { PageHeader } from "@/components/page-header";
 import { PhoneCalendar } from "@/components/phone-calendar";
 import { usePhone } from "@/lib/use-in-browser";
 import { useCalendar } from "@/components/calendar-provider";
@@ -130,15 +131,15 @@ export function BackupSection({ version }: { version: string }) {
   }
 
   const exportCard = (
-    <div className="card mt-6 p-4 sm:p-5">
-      <h3 className="font-display text-base font-semibold">{t(locale, "backup.exportTitle")}</h3>
+    <div className="bh-panel bh-backup">
+      <h2>{t(locale, "backup.exportTitle")}</h2>
       <p className="mt-1 text-sm leading-6 text-[var(--muted)]">{t(locale, "backup.exportBody")}</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <button type="button" className="btn btn-primary" onClick={exportBackup}>
           <Download className="h-4 w-4" aria-hidden="true" />
           {t(locale, "backup.exportButton")}
         </button>
-        {!phone && <button type="button" className="btn" onClick={() => void sendToPhone()}>
+        {!phone && <button type="button" className="btn btn-quiet" onClick={() => void sendToPhone()}>
           <Send className="h-4 w-4" aria-hidden="true" />
           {t(locale, "backup.shareButton")}
         </button>}
@@ -150,20 +151,21 @@ export function BackupSection({ version }: { version: string }) {
   const summary = step.phase === "chosen" ? summarize(step.backup) : [];
 
   return (
-    <section className="mt-10 max-w-2xl" aria-labelledby="backup-heading">
-      <p className="eyebrow">{t(locale, "backup.eyebrow")}</p>
-      <h2 id="backup-heading" className="font-display mt-1 text-2xl font-semibold tracking-[-0.025em]">
-        {t(locale, "backup.title")}
-      </h2>
-      <p className="mt-3 text-sm leading-6 text-[var(--muted)]">{t(locale, "backup.intro")}</p>
+    <section className="bh-page bh-reader" aria-labelledby="backup-heading">
+      <PageHeader
+        icon={DatabaseBackup}
+        id="backup-heading"
+        title={t(locale, "backup.title")}
+        description={t(locale, "backup.intro")}
+      />
 
       <div className="mt-5">
         <PhoneCalendar />
       </div>
       {!phone && exportCard}
 
-      <div id="load-backup" className="card mt-4 scroll-mt-24 p-4 sm:p-5">
-        <h3 className="font-display text-base font-semibold">{t(locale, "backup.importTitle")}</h3>
+      <div id="load-backup" className="bh-panel bh-backup scroll-mt-24">
+        <h2>{t(locale, "backup.importTitle")}</h2>
         <p className="mt-1 text-sm leading-6 text-[var(--muted)]">{t(locale, phone ? "phone.snapshotBody" : "backup.importBody")}</p>
         <input
           ref={picker}
@@ -175,7 +177,7 @@ export function BackupSection({ version }: { version: string }) {
             event.target.value = "";
           }}
         />
-        <button type="button" className={phone ? "btn btn-primary mt-3" : "btn mt-3"} onClick={() => picker.current?.click()}>
+        <button type="button" className={phone ? "btn btn-primary mt-3" : "btn btn-quiet mt-3"} onClick={() => picker.current?.click()}>
           <Upload className="h-4 w-4" aria-hidden="true" />
           {t(locale, "backup.chooseButton")}
         </button>
@@ -209,7 +211,7 @@ export function BackupSection({ version }: { version: string }) {
               ))}
             </fieldset>
 
-            <div className="mt-4 flex gap-2">
+            <div className="mt-4 flex flex-wrap gap-2">
               <button type="button" className="btn btn-primary" onClick={apply}>
                 {t(locale, "backup.apply")}
               </button>
@@ -221,7 +223,7 @@ export function BackupSection({ version }: { version: string }) {
         ) : null}
 
         {message ? (
-          <p className={"mt-3 text-sm " + (message.bad ? "text-[var(--danger,#b42318)]" : "text-[var(--muted)]")} role="status">
+          <p className={"mt-3 text-sm " + (message.bad ? "text-[var(--danger)]" : "text-[var(--muted)]")} role="status">
             {message.text}
           </p>
         ) : null}

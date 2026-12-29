@@ -2,8 +2,9 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Monitor, Moon, RefreshCw, Sun } from "lucide-react";
+import { Monitor, Moon, RefreshCw, Settings2, Sun } from "lucide-react";
 
+import { PageHeader } from "@/components/page-header";
 import { useCalendar } from "@/components/calendar-provider";
 import { ConnectSection } from "@/components/connect-section";
 import { openSyncCenter } from "@/components/sync-center";
@@ -19,37 +20,35 @@ const THEME_ICONS = { system: Monitor, light: Sun, dark: Moon } as const;
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="mt-8">
-      <h2 className="mb-2 text-sm font-semibold text-[var(--muted)]">{title}</h2>
-      <div className="card divide-y divide-[var(--line)]">{children}</div>
+    <section className="bh-panel bh-preferences">
+      <h2>{title}</h2>
+      <div className="divide-y divide-[var(--line)]">{children}</div>
     </section>
   );
 }
 
 function Row({ title, body, children }: { title: string; body?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+    <div className="bh-option">
       <div className="min-w-0">
         <p className="text-sm font-semibold">{title}</p>
         {body ? <div className="mt-0.5 max-w-md text-xs leading-5 text-[var(--muted)]">{body}</div> : null}
       </div>
-      {children ? <div className="shrink-0">{children}</div> : null}
+      {children && <div className="min-w-0">{children}</div>}
     </div>
   );
 }
 
 function Choice<T extends string>({ value, options, onChange, label }: { value: T; options: readonly { value: T; label: string; icon?: ReactNode }[]; onChange: (value: T) => void; label: string }) {
   return (
-    <div role="group" aria-label={label} className="inline-flex rounded-lg bg-[var(--subtle)] p-0.5 text-sm font-medium">
+    <div role="group" aria-label={label} className="bh-tabs">
       {options.map((option) => (
         <button
           key={option.value}
           type="button"
           aria-pressed={value === option.value}
           onClick={() => onChange(option.value)}
-          className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 transition ${
-            value === option.value ? "bg-[var(--surface)] text-[var(--ink)] shadow-sm" : "text-[var(--muted)] hover:text-[var(--ink)]"
-          }`}
+          className="bh-tab"
         >
           {option.icon}
           {option.label}
@@ -144,9 +143,13 @@ export function SettingsSection() {
   }
 
   return (
-    <section className="mt-6 max-w-3xl" aria-labelledby="settings-heading">
-      <h1 id="settings-heading" className="font-display text-2xl font-semibold">{t(locale, "nav.settings")}</h1>
-      <p className="mt-1.5 text-sm text-[var(--muted)]">{t(locale, "settings.intro")}</p>
+    <section className="bh-page bh-reader" aria-labelledby="settings-heading">
+      <PageHeader
+        icon={Settings2}
+        id="settings-heading"
+        title={t(locale, "nav.settings")}
+        description={t(locale, "settings.intro")}
+      />
 
       <Card title={t(locale, "settings.appearance")}>
         <Row title={t(locale, "language.label")}>
@@ -268,7 +271,7 @@ export function SettingsSection() {
           <Row title={t(locale, "actions.clearSavedData")} body={t(locale, "backup.clearBody")}>
             <button
               type="button"
-              className="btn btn-quiet"
+              className="btn btn-quiet text-[var(--danger)]"
               onClick={() => {
                 if (window.confirm(t(locale, "backup.clearConfirm"))) void clearSavedData();
               }}

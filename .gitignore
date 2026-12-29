@@ -40,8 +40,7 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# editor / assistant scaffolding (regenerated locally; not part of the project)
-AGENTS.md
+# Local editor scaffolding. AGENTS.md also contains the project's design workflow.
 CLAUDE.md
 
 # Local scratch for driving a browser by hand; may contain real page content.

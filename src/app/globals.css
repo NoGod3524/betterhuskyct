@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "./design-tokens.css";
+@import "./workspace.css";
 
 :root {
   color-scheme: light;
@@ -211,7 +213,7 @@ input {
     justify-content: center;
     gap: 0.375rem;
     height: 2rem;
-    border-radius: 0.5rem;
+    border-radius: var(--bh-radius-control);
     padding: 0 0.75rem;
     font-size: 0.8125rem;
     font-weight: 500;
@@ -249,9 +251,8 @@ input {
   /* A card: the one surface everything sits on. */
   .card {
     border: 1px solid var(--line);
-    border-radius: 0.75rem;
-    background: var(--surface);
-    box-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
+    border-radius: var(--bh-radius-large);
+    background: var(--bh-panel);
   }
 }
 

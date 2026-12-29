@@ -1,0 +1,41 @@
+/* Fluent 2 spacing and type scales, mapped to BetterHuskyCT's existing theme.
+   Adding tokens has no visual effect until a page opts into them. */
+:root {
+  --bh-space-1: 0.25rem;
+  --bh-space-2: 0.5rem;
+  --bh-space-3: 0.75rem;
+  --bh-space-4: 1rem;
+  --bh-space-5: 1.25rem;
+  --bh-space-6: 1.5rem;
+  --bh-space-8: 2rem;
+
+  --bh-radius-small: 2px;
+  --bh-radius-control: 4px;
+  --bh-radius-panel: 8px;
+  --bh-radius-large: 12px;
+
+  --bh-type-caption: 400 0.75rem/1rem var(--font-sans);
+  --bh-type-body: 400 0.875rem/1.25rem var(--font-sans);
+  --bh-type-heading: 600 1rem/1.375rem var(--font-sans);
+  --bh-type-section: 600 1.25rem/1.625rem var(--font-sans);
+  --bh-type-title: 600 1.5rem/2rem var(--font-sans);
+  --bh-type-title-wide: 600 1.75rem/2.25rem var(--font-sans);
+
+  --bh-panel: var(--surface);
+  --bh-divider: var(--line);
+  --bh-secondary: var(--muted);
+  --bh-action: var(--link);
+  --bh-highlight: var(--accent-ink);
+  --bh-overdue: var(--danger);
+  --bh-row-hover: color-mix(in srgb, var(--accent-soft) 52%, var(--surface));
+  --bh-panel-inset: var(--bh-space-4);
+  --bh-row-gap: var(--bh-space-3);
+  --bh-layout-gap: var(--bh-space-5);
+  --bh-duration: 120ms;
+  --bh-focus: 2px solid var(--link);
+  --bh-touch: 44px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --bh-duration: 0ms; }
+}
