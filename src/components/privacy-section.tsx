@@ -1,7 +1,9 @@
 "use client";
 
+import { ShieldCheck } from "lucide-react";
 import Link from "next/link";
 
+import { PageHeader } from "@/components/page-header";
 import { useCalendar } from "@/components/calendar-provider";
 import { t } from "@/lib/i18n";
 
@@ -14,51 +16,60 @@ export function PrivacySection() {
   const perms = ["privacy.perm1", "privacy.perm2", "privacy.perm3", "privacy.perm4", "privacy.perm5"] as const;
 
   return (
-    <section className="mt-10 max-w-2xl" aria-labelledby="privacy-heading">
-      <p className="eyebrow">{t(locale, "privacy.eyebrow")}</p>
-      <h2 id="privacy-heading" className="font-display mt-1 text-2xl font-semibold tracking-[-0.025em]">
-        {t(locale, "privacy.title")}
-      </h2>
-      <p className="mt-1 text-xs text-[var(--muted)]">{t(locale, "privacy.updated")}</p>
+    <section className="bh-page bh-reader" aria-labelledby="privacy-heading">
+      <PageHeader
+        icon={ShieldCheck}
+        id="privacy-heading"
+        title={t(locale, "privacy.title")}
+        description={t(locale, "privacy.updated")}
+      />
       <p className="mt-4 text-sm leading-6">{t(locale, "privacy.intro")}</p>
 
-      <h3 className="font-display mt-6 text-base font-semibold">{t(locale, "privacy.readsTitle")}</h3>
-      <p className="mt-1 text-sm leading-6 text-[var(--muted)]">{t(locale, "privacy.readsBody")}</p>
-
-      <h3 className="font-display mt-6 text-base font-semibold">{t(locale, "privacy.neverTitle")}</h3>
-      <ul className="mt-1 grid gap-2 text-sm leading-6 text-[var(--muted)]">
-        {never.map((key) => (
-          <li key={key} className="border-l-2 border-[var(--line)] pl-3">
-            {t(locale, key)}
-          </li>
-        ))}
-      </ul>
-
-      <h3 className="font-display mt-6 text-base font-semibold">{t(locale, "privacy.goesTitle")}</h3>
-      <p className="mt-1 text-sm leading-6 text-[var(--muted)]">{t(locale, "privacy.goesBody")}</p>
-      <p className="mt-2 text-sm leading-6 text-[var(--muted)]">{t(locale, "privacy.siteBody")}</p>
-
-      <h3 className="font-display mt-6 text-base font-semibold">{t(locale, "privacy.permsTitle")}</h3>
-      <ul className="mt-1 grid gap-2 text-sm leading-6 text-[var(--muted)]">
-        {perms.map((key) => (
-          <li key={key} className="border-l-2 border-[var(--line)] pl-3">
-            {t(locale, key)}
-          </li>
-        ))}
-      </ul>
-
-      <h3 className="font-display mt-6 text-base font-semibold">{t(locale, "privacy.contactTitle")}</h3>
-      <p className="mt-1 text-sm leading-6 text-[var(--muted)]">
-        {t(locale, "privacy.contactBody")}{" "}
-        <a href={GITHUB} className="font-semibold text-[var(--accent-ink)] underline underline-offset-2">
-          {t(locale, "privacy.contactLink")}
-        </a>
-      </p>
-      <p className="mt-6 text-xs">
-        <Link href="/" className="tap-link font-semibold text-[var(--accent-ink)] underline underline-offset-2">
-          {t(locale, "nav.today")}
-        </Link>
-      </p>
+      <div className="bh-panel bh-article">
+        <section>
+          <h2>{t(locale, "privacy.readsTitle")}</h2>
+          <p className="mt-2">{t(locale, "privacy.readsBody")}</p>
+        </section>
+        <section>
+          <h2>{t(locale, "privacy.neverTitle")}</h2>
+          <ul className="mt-2 grid gap-2">
+            {never.map((key) => (
+              <li key={key}>
+                {t(locale, key)}
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section>
+          <h2>{t(locale, "privacy.goesTitle")}</h2>
+          <p className="mt-2">{t(locale, "privacy.goesBody")}</p>
+          <p className="mt-2 text-sm leading-6 text-[var(--muted)]">{t(locale, "privacy.siteBody")}</p>
+        </section>
+        <section>
+          <h2>{t(locale, "privacy.permsTitle")}</h2>
+          <ul className="mt-2 grid gap-2">
+            {perms.map((key) => (
+              <li key={key}>
+                {t(locale, key)}
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section>
+          <h2>{t(locale, "privacy.contactTitle")}</h2>
+          <p className="mt-2">
+            {t(locale, "privacy.contactBody")}{" "}
+            <a href={GITHUB} className="font-semibold text-[var(--accent-ink)] underline underline-offset-2">
+              {t(locale, "privacy.contactLink")}
+            </a>
+          </p>
+          <p className="mt-6 text-xs">
+            <Link href="/" className="tap-link font-semibold text-[var(--accent-ink)] underline underline-offset-2">
+              {t(locale, "nav.today")}
+            </Link>
+          </p>
+        </section>
+      </div>
     </section>
   );
 }

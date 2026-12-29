@@ -21,7 +21,7 @@ BetterHuskyCT 是给 UConn 学生的双语课程收件箱。学生课间用手�
 
 ## 设计变量与使用方法
 
-[globals.css](./src/app/globals.css) 维护现有明暗色板和字体，[design-tokens.css](./src/app/design-tokens.css) 维护共用尺寸与语义角色。[今天页样式](./src/app/today.css) 是首个使用示例。遵循 Fluent [基础值与语义别名](https://fluent2.microsoft.design/design-tokens) 的分层方式。表中尺寸、品牌色和页面切换条件是项目落地值，后续调校从变量文件开始。
+[globals.css](./src/app/globals.css) 维护现有明暗色板和字体，[design-tokens.css](./src/app/design-tokens.css) 维护共用尺寸与语义角色。[共用样式](./src/app/workspace.css) 定义页头、导航、筛选、任务与变化列表。[今天页样式](./src/app/today.css) 只处理首页的日期、摘要和分栏。遵循 Fluent [基础值与语义别名](https://fluent2.microsoft.design/design-tokens) 的分层方式。表中尺寸、品牌色和页面切换条件是项目落地值，后续调校从变量文件开始。
 
 | 范围 | 应用规则 |
 | --- | --- |
@@ -38,7 +38,11 @@ BetterHuskyCT 是给 UConn 学生的双语课程收件箱。学生课间用手�
 
 原版在 390×844 的虚构课程场景中，三条未读变化将第一项作业推至页面顶部以下 884px。1440px 桌面同一组变化横跨内容区，第一项作业在 760px。把最近要交的任务放在阅读顺序前面，桌面让课程变化与任务并排。保留顶部「全部变化」入口、未读预览上限、标为已读、AI 建议、勾选、编辑、笔记和首次同步指引。逾期单列，今天属于未来七天，两数不能相加。
 
-本轮仅在 `/` 应用新样式。共享组件保留原来的默认外观，其他页面在用户确认试点后再推进。
+### 其他页面
+
+- 页面外层用 `bh-page` 提供内容宽度查询和正文样式。[PageHeader](./src/components/page-header.tsx) 展示标题、说明和可选操作，课程详情的五个标签页共用课程标题。首页日历和其他页头共用 `bh-banner`。标签和筛选分别使用 `bh-tabs`、`bh-filter`，通过已有的 ARIA 状态标示选中项。
+- 一组信息用 `bh-panel`。待办共用 TaskCard 和日期分组，课程变化与首页预览共用图标和行布局。宽屏把完成度和 AI 操作放在待办右侧，窄屏排在列表之后。课程和成绩摘要用可换行网格，文件名与数量可以分行。
+- 设置、备份、关于与隐私正文宽度上限为 52rem。离线页保留独立静态样式和双语首页入口，更新色板时一并核对 `public/offline.html`。
 
 ## 开发与验收
 

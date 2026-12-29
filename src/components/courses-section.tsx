@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { ChevronRight } from "lucide-react";
+import { BookOpen, ChevronRight, Clock3 } from "lucide-react";
 
+import { PageHeader } from "@/components/page-header";
 import { useCalendar } from "@/components/calendar-provider";
 import { TermPicker } from "@/components/term-picker";
 import { withTerm } from "@/lib/terms";
@@ -23,27 +24,27 @@ function CourseCard({ course }: { course: CourseSummary }) {
     course.percent !== null ? t(locale, "grades.percent", { percent: formatPoints(course.percent) }) : null,
   ].filter(Boolean);
   return (
-    <Link href={withTerm(coursePath(course.key), scope.selected)} className="card group flex items-start gap-3 p-4 transition hover:border-[var(--line-strong)]">
-      <span className="mt-1.5 size-2.5 shrink-0 rounded-full bg-[var(--blue)]" style={course.color ? { backgroundColor: course.color } : undefined} aria-hidden />
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-2">
-          <span className="font-display text-base font-semibold">{course.key}</span>
-          {course.unread > 0 ? (
-            <span className="rounded-full bg-[var(--warning-soft)] px-1.5 text-[11px] font-semibold tabular-nums text-[var(--warning)]" aria-label={t(locale, "changes.unreadCount", { count: course.unread })}>
-              {course.unread}
-            </span>
-          ) : null}
+    <Link href={withTerm(coursePath(course.key), scope.selected)} className="bh-panel bh-tile group">
+      <span className="flex items-center gap-2">
+        <span className="size-2.5 shrink-0 rounded-full bg-[var(--blue)]" style={course.color ? { backgroundColor: course.color } : undefined} aria-hidden />
+        <span className="bh-tile-title">{course.key}</span>
+      {course.unread > 0 ? (
+        <span className="rounded-full bg-[var(--warning-soft)] px-1.5 text-[11px] font-semibold tabular-nums text-[var(--warning)]" aria-label={t(locale, "changes.unreadCount", { count: course.unread })}>
+          {course.unread}
         </span>
-        <span className="mt-1 block text-xs text-[var(--muted)]">{facts.join(" · ")}</span>
-        {course.next ? (
-          <span className="mt-2 block truncate text-sm">
-            <span className="text-[var(--muted)]">{t(locale, "courses.next")} </span>
-            {course.next.title}
-            <span className="text-[var(--muted)]"> · {dueLabel(course.next, locale)}</span>
-          </span>
-        ) : null}
+      ) : null}
+        <ChevronRight size={17} className="ml-auto shrink-0 text-[var(--muted)] group-hover:text-[var(--link)]" aria-hidden />
       </span>
-      <ChevronRight size={16} className="mt-1 shrink-0 text-[var(--muted)] transition group-hover:translate-x-0.5" aria-hidden />
+      <span className="mt-1 block text-sm text-[var(--muted)]">{facts.join(" · ")}</span>
+      {course.next ? (
+        <span className="bh-next">
+          <span className="text-xs text-[var(--muted)]">{t(locale, "courses.next")}</span>
+          <span className="font-medium">{course.next.title}</span>
+          <span className="inline-flex items-center gap-1 text-xs text-[var(--muted)]">
+            <Clock3 size={13} aria-hidden />{dueLabel(course.next, locale)}
+          </span>
+        </span>
+      ) : null}
     </Link>
   );
 }
@@ -54,14 +55,18 @@ export function CoursesSection() {
   const { ready, courses, available } = useCourseList();
 
   return (
-    <section className="mt-6" aria-labelledby="courses-heading">
-      <h1 id="courses-heading" className="font-display text-2xl font-semibold">
-        {t(locale, "nav.courses")}
-        {ready && !hasSavedImport && courses.length > 0 ? (
-          <span className="ml-2 rounded-md bg-[var(--accent-soft)] px-2 py-0.5 align-middle text-xs font-medium text-[var(--accent-ink)]">{t(locale, "actions.demoPreview")}</span>
-        ) : null}
-      </h1>
-      <p className="mt-1.5 text-sm text-[var(--muted)]">{t(locale, "courses.intro")}</p>
+    <section className="bh-page" aria-labelledby="courses-heading">
+      <PageHeader
+        icon={BookOpen}
+        id="courses-heading"
+        title={<>
+          {t(locale, "nav.courses")}
+          {ready && !hasSavedImport && courses.length > 0 && (
+            <span className="bh-count">{t(locale, "actions.demoPreview")}</span>
+          )}
+        </>}
+        description={t(locale, "courses.intro")}
+      />
       {ready && available.length > 0 && <TermPicker available={available} />}
 
       {!ready ? (
@@ -77,7 +82,7 @@ export function CoursesSection() {
           </button>
         </div>
       ) : (
-        <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div className="bh-tiles">
           {courses.map((course) => (
             <CourseCard key={course.key} course={course} />
           ))}

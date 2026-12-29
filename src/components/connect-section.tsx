@@ -42,8 +42,8 @@ export function ConnectSection() {
 
   return (
     <section id="connect" className="mt-6">
-      <details className="group rounded-xl border border-[var(--line)] px-4 py-3 text-sm sm:px-5">
-        <summary className="flex cursor-pointer list-none items-center gap-2 font-semibold text-[var(--ink)] [&::-webkit-details-marker]:hidden">
+      <details className="bh-panel group px-4 py-3 text-sm sm:px-5">
+        <summary className="flex min-h-8 cursor-pointer list-none items-center gap-2 font-semibold text-[var(--ink)] [&::-webkit-details-marker]:hidden">
           <ChevronRight size={15} className="shrink-0 text-[var(--blue)] transition group-open:rotate-90" />
           {t(locale, "course.summary")}
           {missing > 0 && (

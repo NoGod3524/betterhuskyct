@@ -56,7 +56,7 @@ export function QuickAdd() {
 
   if (!open) {
     return (
-      <button type="button" onClick={show} className="btn btn-quiet h-7 px-2.5 text-xs">
+      <button type="button" onClick={show} className="btn btn-primary h-7 px-2.5 text-xs">
         <Plus size={13} />
         {t(locale, "quickAdd.open")}
       </button>
@@ -65,7 +65,7 @@ export function QuickAdd() {
 
   return (
     <form onSubmit={submit} className="rise-in mt-3 flex w-full flex-wrap items-end gap-2 rounded-lg border border-[var(--line)] bg-[var(--surface)] p-3 text-sm">
-      <label className="grid min-w-[12rem] flex-1 gap-1">
+      <label className="grid min-w-0 flex-[1_1_12rem] gap-1">
         <span className="text-xs text-[var(--muted)]">{t(locale, "quickAdd.title")}</span>
         <input
           autoFocus
@@ -75,16 +75,16 @@ export function QuickAdd() {
             setError(null);
           }}
           aria-invalid={Boolean(error)}
-          className="h-9 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2.5"
+          className="h-9 rounded border border-[var(--line)] bg-[var(--surface)] px-2.5"
         />
       </label>
       <label className="grid gap-1">
         <span className="text-xs text-[var(--muted)]">{t(locale, "quickAdd.date")}</span>
-        <input type="date" value={date} onChange={(event) => setDate(event.target.value)} required className="h-9 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2.5" />
+        <input type="date" value={date} onChange={(event) => setDate(event.target.value)} required className="h-9 rounded border border-[var(--line)] bg-[var(--surface)] px-2.5" />
       </label>
       <label className="grid gap-1">
         <span className="text-xs text-[var(--muted)]">{t(locale, "quickAdd.time")}</span>
-        <input type="time" value={time} onChange={(event) => setTime(event.target.value)} className="h-9 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2.5" />
+        <input type="time" value={time} onChange={(event) => setTime(event.target.value)} className="h-9 rounded border border-[var(--line)] bg-[var(--surface)] px-2.5" />
       </label>
       <button type="submit" className="btn btn-primary h-9">
         {t(locale, "quickAdd.add")}

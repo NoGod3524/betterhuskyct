@@ -7,7 +7,6 @@ import { useCalendar } from "@/components/calendar-provider";
 import { CourseOutlineLink } from "@/components/course-outline-link";
 import { TaskActions, TaskNote } from "@/components/task-actions";
 import type { CalendarTask, TaskGroup } from "@/lib/calendar-types";
-import { chipStyle } from "@/lib/course-colors";
 import type { CourseOutlineLookup } from "@/lib/course-outline";
 import { isCustomEventId } from "@/lib/custom-events";
 import { formatTaskTime, isDueSoon } from "@/lib/calendar-view";
@@ -40,7 +39,6 @@ function movedTime(iso: string, locale: Locale): string {
 
 export function TaskCard({
   task,
-  agenda = false,
   outlineFor,
   group,
   now,
@@ -52,8 +50,6 @@ export function TaskCard({
   locale,
 }: {
   task: CalendarTask;
-  /** Today groups rows on one surface. The full to-do list keeps individual course cards. */
-  agenda?: boolean;
   outlineFor: CourseOutlineLookup;
   group: TaskGroup["key"];
   now: Date;
@@ -74,16 +70,13 @@ export function TaskCard({
   const editable = inBrowser && (isImported || isCustomEventId(task.id));
   const note = editable ? eventNoteFor(task.id) : null;
   const color = course ? courseColorFor(course.code) : null;
-  const courseStyle = color && agenda ? {
+  const courseStyle = color ? {
     backgroundColor: `color-mix(in srgb, ${color} 14%, var(--surface))`,
     color: `color-mix(in srgb, ${color} 35%, var(--ink))`,
-  } : color ? chipStyle(color) : undefined;
+  } : undefined;
 
   return (
-    <article
-      className={agenda ? "today-task group" : `card group p-3.5 transition hover:border-[var(--line-strong)] ${completed ? "bg-[var(--canvas)] shadow-none" : ""}`}
-      style={!agenda && color && !completed ? { borderLeftColor: color, borderLeftWidth: 3 } : undefined}
-    >
+    <article className="bh-task group">
       <div className="flex items-start gap-3">
         <label htmlFor={checkboxId} className="tap-check shrink-0">
           <input
@@ -97,8 +90,8 @@ export function TaskCard({
             className="mt-0.5 size-4 shrink-0 cursor-pointer accent-[var(--blue)]"
           />
         </label>
-        <div className={agenda ? "today-task-body min-w-0 flex-1" : "min-w-0 flex-1"}>
-          <div className={agenda ? "today-task-heading" : "flex items-start gap-1.5"}>
+        <div className="bh-task-body min-w-0 flex-1">
+          <div className="bh-task-heading">
             <h4
               className={`min-w-0 flex-1 break-words text-sm font-medium leading-5 ${completed ? "text-[var(--muted)] line-through" : "text-[var(--ink)]"}`}
             >
@@ -116,7 +109,7 @@ export function TaskCard({
                 {t(locale, "badge.overdue")}
               </span>
             ) : !completed && isDueSoon(task, now) ? (
-              <span className="shrink-0 rounded-md bg-[var(--danger-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--danger)]">
+              <span className="shrink-0 rounded-md bg-[var(--warning-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--warning)]">
                 {t(locale, "badge.dueSoon")}
               </span>
             ) : null}
@@ -124,7 +117,7 @@ export function TaskCard({
               <TaskActions task={task} hasNote={Boolean(note)} missingCourse={!course && courseIdForTask(task.id) !== null} />
             )}
           </div>
-          <div className={agenda ? "today-task-meta" : "mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-[var(--muted)]"}>
+          <div className="bh-task-meta">
             {course && (
               <span
                 className={`max-w-full truncate rounded px-1.5 py-0.5 text-[11px] font-semibold ${

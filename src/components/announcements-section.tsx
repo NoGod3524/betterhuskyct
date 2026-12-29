@@ -1,7 +1,9 @@
 "use client";
 
+import { Megaphone } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 
+import { PageHeader } from "@/components/page-header";
 import { useAiPlan } from "@/components/ai-plan-provider";
 import { ruleActions } from "@/lib/announcement-plan";
 import { CandidateList } from "@/components/announcement-actions-panel";
@@ -192,36 +194,30 @@ export function AnnouncementsSection({
   }
 
   return (
-    <section className={course ? "mt-4" : "mt-10"} aria-labelledby={course ? undefined : "announcements-heading"}>
-      {course ? null : <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="eyebrow">{t(locale, "announcements.eyebrow")}</p>
-          <h2
-            id="announcements-heading"
-            className="font-display mt-1 text-2xl font-semibold"
-          >
-            {t(locale, "announcements.title")}
-          </h2>
-          <p className="mt-2 max-w-2xl text-sm text-[var(--muted)]">
-            {t(locale, "announcements.description")}
-          </p>
-        </div>
-
-        {announcements.length > 0 && !demo ? (
-          <button
-            type="button"
-            onClick={clearAnnouncements}
-            className="btn btn-quiet"
-          >
-            {t(locale, "announcements.clear")}
-          </button>
-        ) : null}
-      </div>}
+    <section className={course ? "mt-4" : "bh-page"} aria-labelledby={course ? undefined : "announcements-heading"}>
+      {!course && (
+        <PageHeader
+          icon={Megaphone}
+          id="announcements-heading"
+          title={t(locale, "announcements.title")}
+          description={t(locale, "announcements.description")}
+        >
+          {announcements.length > 0 && !demo ? (
+            <button
+              type="button"
+              onClick={clearAnnouncements}
+              className="btn btn-quiet"
+            >
+              {t(locale, "announcements.clear")}
+            </button>
+          ) : null}
+        </PageHeader>
+      )}
 
       {demo ? <DemoNote /> : null}
 
       {byCourse.length === 0 ? (
-        <div className="mt-4 rounded-xl border border-dashed border-[var(--line-strong)] p-6">
+        <div className="bh-placeholder mt-4">
           <p className="text-sm font-semibold">
             {t(locale, "announcements.emptyTitle")}
           </p>
@@ -233,12 +229,12 @@ export function AnnouncementsSection({
           </button>
         </div>
       ) : (
-        <div className={course ? "" : "mt-6 lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start lg:gap-6"}>
+        <div className={course ? "" : "bh-bulletins"}>
           {/* The courses: a row of chips on a phone, a list beside the announcements on a wide screen. */}
           {course ? null : <div
             role="group"
             aria-label={t(locale, "announcements.allCourses")}
-            className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0 lg:sticky lg:top-20 lg:flex-col lg:gap-0.5 lg:overflow-visible"
+            className="bh-subjects"
           >
             <CourseButton active={courseFilter === null} onClick={() => setCourseFilter(null)} count={announcements.length}>
               {t(locale, "announcements.allCourses")}
@@ -256,7 +252,7 @@ export function AnnouncementsSection({
             ))}
           </div>}
 
-          <div className={course ? "min-w-0" : "mt-4 min-w-0 lg:mt-0"}>
+          <div className="min-w-0">
             {summariesEnabled && !demo ? (
               <AnnouncementSummary
                 key={courseFilter ?? "__all"}
@@ -291,7 +287,7 @@ export function AnnouncementsSection({
                   type="button"
                   aria-pressed={filters[name]}
                   onClick={() => setFilters({ ...filters, [name]: !filters[name] })}
-                  className="rounded-full border border-[var(--line)] px-2.5 py-1 font-medium hover:bg-[var(--subtle)] aria-pressed:border-[var(--blue)] aria-pressed:bg-[var(--accent-soft)] aria-pressed:text-[var(--accent-ink)]"
+                  className="bh-filter"
                 >
                   {t(locale, label)} ({counts[name]})
                 </button>
@@ -311,7 +307,7 @@ export function AnnouncementsSection({
                 {t(locale, "ann.filter.none")}
               </p>
             ) : null}
-            <ul className="card mt-2 divide-y divide-[var(--line)] overflow-hidden">
+            <ul className="bh-panel bh-announcements mt-2 divide-y divide-[var(--line)]">
               {shown.map((entry) => {
                 const open = openIds.has(entry.id);
                 const key = courseKeyOf(entry, courseNameFor);
@@ -320,7 +316,7 @@ export function AnnouncementsSection({
                   <li key={entry.id} className="px-4 py-4 sm:px-5">
                     <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
                       <span
-                        className="truncate rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--accent-ink)]"
+                        className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--accent-ink)]"
                         style={color ? chipStyle(color) : undefined}
                       >
                         {labelFor(entry)}
@@ -338,7 +334,7 @@ export function AnnouncementsSection({
                             {t(locale, `annKind.${kind}` as TranslationKey)}
                           </span>
                         ))}
-                      <span className="ml-auto shrink-0 tabular-nums">
+                      <span className="ml-auto tabular-nums">
                         {entry.posted
                           ? t(locale, "announcements.posted", { value: postedLabel(entry.posted, locale) })
                           : t(locale, "announcements.collected", {
@@ -347,7 +343,7 @@ export function AnnouncementsSection({
                       </span>
                     </div>
 
-                    <h3 className="mt-2 text-[15px] font-semibold leading-6">{entry.title}</h3>
+                    <h2 className="bh-tile-title mt-2">{entry.title}</h2>
 
                     {entry.body ? <AnnouncementBody body={entry.body} open={open} /> : null}
                     {entry.body && entry.body.length > CLAMP_LENGTH ? (
@@ -443,14 +439,10 @@ function CourseButton({
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`flex h-8 shrink-0 items-center gap-2 rounded-lg px-2.5 text-left text-sm transition lg:w-full ${
-        active
-          ? "bg-[var(--nav-active-bg)] font-medium text-[var(--nav-active)]"
-          : "text-[var(--nav)] hover:bg-[var(--nav-hover)] hover:text-[var(--ink)]"
-      }`}
+      className="bh-filter"
     >
       {color ? <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: color }} aria-hidden /> : null}
-      <span className="truncate">{children}</span>
+      <span>{children}</span>
       <span className="ml-auto pl-1 text-xs tabular-nums text-[var(--muted)]">{count}</span>
     </button>
   );

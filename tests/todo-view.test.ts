@@ -250,6 +250,7 @@ test("seven day buttons filter the main cards once and combine with a course in 
     { id: "lab", title: "Lab report", course: "SOCI 1501", start: inDays(4, 15) },
   ] });
   try {
+    assert.deepEqual([...view.container.querySelectorAll("h1")].map((node) => node.textContent), [t("en", "todo.heading")]);
     const buttons = () => [...view.container.querySelectorAll('[role="group"][aria-label="Due in the next 7 days"] button')];
     const titles = () => [...view.container.querySelectorAll("article input[type=checkbox]")].map((box) => box.getAttribute("aria-label"));
     assert.equal(buttons().length, 7);

@@ -49,10 +49,10 @@ export function SyllabusSummaryHint({ locale }: { locale: Locale }) {
   const plan = useAiPlan();
   if (!plan || plan.enabled) return null;
   return (
-    <p className="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-[var(--muted)]">
-      <Sparkles size={13} className="text-[var(--blue)]" aria-hidden />
+    <p className="mt-3 text-xs leading-5 text-[var(--muted)]">
+      <Sparkles size={14} className="mr-1 inline align-text-bottom text-[var(--link)]" aria-hidden />
       {t(locale, "materials.syllabusHint")}{" "}
-      <Link href="/tasks" className="font-semibold text-[var(--link)] hover:underline">
+      <Link href="/tasks" className="tap-link font-semibold text-[var(--link)] hover:underline">
         {t(locale, "materials.syllabusHintCta")}
       </Link>
     </p>

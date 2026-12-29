@@ -29,7 +29,7 @@ function FirstRun() {
   const { locale } = useCalendar();
   const phone = usePhone();
   return (
-    <div className="today-intro">
+    <div className="bh-panel today-intro">
       <div>
         <p className="font-display text-base font-semibold">{t(locale, phone ? "phone.calendar" : "today.firstTitle")}</p>
         {phone ? <p className="mt-2 text-sm leading-5 text-[var(--muted)]">{t(locale, "phone.start")}</p> : <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-[var(--muted)]">
@@ -60,15 +60,15 @@ export function TodaySection() {
   const counts = { today: todo.open.today.length, overdue: todo.open.overdue.length, week: upcoming };
 
   return (
-    <div className="today">
-      <div className="today-summary">
+    <div className="bh-page">
+      <div className="bh-banner today-summary">
         <div className="today-date">
           <span className="today-calendar" aria-hidden="true">{calendarReady ? now.getDate() : null}</span>
           <div>
             <h1 className="font-display">{t(locale, "nav.today")}</h1>
             <p suppressHydrationWarning>{formattedToday}</p>
           </div>
-          {demo && <span className="today-count">{t(locale, "actions.demoPreview")}</span>}
+          {demo && <span className="bh-count">{t(locale, "actions.demoPreview")}</span>}
         </div>
         {calendarReady && (
           <>
@@ -85,20 +85,20 @@ export function TodaySection() {
       <AiPlanBanner />
 
       <div className="today-columns">
-        <section className="today-panel today-agenda" aria-labelledby="due-heading">
-          <div className="today-panel-head">
+        <section className="bh-panel bh-agenda" aria-labelledby="due-heading">
+          <div className="bh-panel-head">
             <h2 id="due-heading">
               <ListChecks size={20} aria-hidden />
               {t(locale, "today.dueTitle")}
             </h2>
-            <Link href="/tasks" className="tap-link today-link">
+            <Link href="/tasks" className="tap-link bh-link">
               {t(locale, "today.allTasks")}<ArrowRight size={16} aria-hidden />
             </Link>
           </div>
           {!calendarReady ? (
             <ListSkeleton label={t(locale, "common.loading")} />
           ) : upcoming === 0 && counts.overdue === 0 ? (
-            <div className="today-empty" role="status">
+            <div className="bh-empty" role="status">
               <Check size={17} aria-hidden />
               {t(locale, "today.nothingDue")}
             </div>
@@ -107,12 +107,11 @@ export function TodaySection() {
               const group = todo.open[key];
               if (!group.length) return null;
               return (
-                <div key={key} className="today-group" data-period={key}>
+                <div key={key} className="bh-group" data-period={key}>
                   <h3>{t(locale, title)}<span>{group.length}</span></h3>
                   {group.map((task) => (
                     <TaskCard
                       key={task.id}
-                      agenda
                       task={task}
                       outlineFor={outlineFor}
                       group="week"

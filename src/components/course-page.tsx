@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, BookOpen } from "lucide-react";
 
+import { PageHeader } from "@/components/page-header";
 import { AnnouncementsSection } from "@/components/announcements-section";
 import { useCalendar } from "@/components/calendar-provider";
 import { termName } from "@/components/term-picker";
@@ -66,51 +67,49 @@ export function CoursePage({ slug, summariesEnabled }: { slug: string; summaries
       <div className="mt-6">
         {back}
         <div className="mt-4 rounded-xl border border-dashed border-[var(--line-strong)] p-6">
-          <p className="text-sm font-semibold">{t(locale, "course.notFound")}</p>
+          <h1 className="text-base font-semibold">{t(locale, "course.notFound")}</h1>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="mt-6">
-      {back}
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h1 className="font-display flex min-w-0 items-center gap-2.5 break-words text-2xl font-semibold">
+    <div className="bh-page">
+      <div className="mb-2">{back}</div>
+      <PageHeader
+        icon={BookOpen}
+        title={<>
           <span className="size-3 shrink-0 rounded-full bg-[var(--blue)]" style={course.color ? { backgroundColor: course.color } : undefined} aria-hidden />
           {course.key}
-        </h1>
-        {scope.selected && <span className="text-sm text-[var(--muted)]">
-          {terms.archived[scope.selected] ? t(locale, "terms.archived", { term: termName(locale, scope.selected) }) : termName(locale, scope.selected)}
-        </span>}
+        </>}
+        description={scope.selected && (
+          terms.archived[scope.selected] ? t(locale, "terms.archived", { term: termName(locale, scope.selected) }) : termName(locale, scope.selected)
+        )}
+      >
         <CourseOutlineLink href={outlineFor(course.key)} locale={locale} />
+      </PageHeader>
+
+      <div role="tablist" aria-label={course.key} className="bh-tabs mt-4">
+        {COURSE_TABS.map((name) => {
+          const active = name === tab;
+          const badge = badgeFor(name, course);
+          return (
+            <button
+              key={name}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => router.replace(withTerm(name === "activity" ? pathname : `${pathname}?tab=${name}`, scope.selected), { scroll: false })}
+              className="tap-link bh-tab"
+            >
+              {t(locale, TAB_LABELS[name])}
+              {badge > 0 ? <span className="text-xs tabular-nums text-[var(--muted)]">{badge}</span> : null}
+            </button>
+          );
+        })}
       </div>
 
-      <div role="tablist" aria-label={course.key} className="-mx-1 mt-4 overflow-x-auto px-1 [scrollbar-width:none]">
-        <div className="flex w-max gap-1 rounded-lg bg-[var(--subtle)] p-0.5 text-sm font-medium">
-          {COURSE_TABS.map((name) => {
-            const active = name === tab;
-            const badge = badgeFor(name, course);
-            return (
-              <button
-                key={name}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => router.replace(withTerm(name === "activity" ? pathname : `${pathname}?tab=${name}`, scope.selected), { scroll: false })}
-                className={`tap-link inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 transition ${
-                  active ? "bg-[var(--surface)] text-[var(--ink)] shadow-sm" : "text-[var(--muted)] hover:text-[var(--ink)]"
-                }`}
-              >
-                {t(locale, TAB_LABELS[name])}
-                {badge > 0 ? <span className="text-xs tabular-nums text-[var(--muted)]">{badge}</span> : null}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div role="tabpanel" key={tab}>
+      <div role="tabpanel" aria-label={t(locale, TAB_LABELS[tab])} key={tab}>
         {tab === "activity" ? (
           <ChangesSection course={course.key} />
         ) : tab === "tasks" ? (

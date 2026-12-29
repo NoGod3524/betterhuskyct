@@ -1,7 +1,9 @@
 "use client";
 
+import { Info } from "lucide-react";
 import Link from "next/link";
 
+import { PageHeader } from "@/components/page-header";
 import { useCalendar } from "@/components/calendar-provider";
 import { t } from "@/lib/i18n";
 
@@ -15,58 +17,67 @@ export function AboutSection() {
   const link = "font-medium text-[var(--blue)] underline-offset-2 hover:underline";
 
   return (
-    <section className="mt-10 max-w-2xl" aria-labelledby="about-heading">
-      <p className="eyebrow">{t(locale, "about.eyebrow")}</p>
-      <h2 id="about-heading" className="font-display mt-1 text-2xl font-semibold tracking-[-0.025em]">
-        {t(locale, "about.title")}
-      </h2>
-      <p className="mt-4 text-sm leading-6">{t(locale, "about.intro")}</p>
+    <section className="bh-page bh-reader" aria-labelledby="about-heading">
+      <PageHeader
+        icon={Info}
+        id="about-heading"
+        title={t(locale, "about.title")}
+        description={t(locale, "about.intro")}
+      />
 
-      <h3 className="font-display mt-6 text-base font-semibold">{t(locale, "about.promiseTitle")}</h3>
-      <ul className="mt-2 grid gap-2 text-sm leading-6">
-        {promises.map((key) => (
-          <li key={key} className="border-l-2 border-[var(--blue)] pl-3">
-            {t(locale, key)}
-          </li>
-        ))}
-      </ul>
-
-      <h3 className="font-display mt-6 text-base font-semibold">{t(locale, "about.notTitle")}</h3>
-      <ul className="mt-2 grid gap-2 text-sm leading-6 text-[var(--muted)]">
-        {nots.map((key) => (
-          <li key={key} className="border-l-2 border-[var(--line)] pl-3">
-            {t(locale, key)}
-          </li>
-        ))}
-      </ul>
-
-      <h3 className="font-display mt-6 text-base font-semibold">{t(locale, "about.costTitle")}</h3>
-      <p className="mt-1 text-sm leading-6 text-[var(--muted)]">{t(locale, "about.costBody")}</p>
-
-      <h3 className="font-display mt-6 text-base font-semibold">{t(locale, "about.verifyTitle")}</h3>
-      <p className="mt-1 text-sm leading-6 text-[var(--muted)]">
-        {t(locale, "about.verifyBody")}{" "}
-        <a href={`${GITHUB}/blob/main/tools/extension/VERIFY.md`} target="_blank" rel="noopener noreferrer" className={link}>
-          {t(locale, "about.verifyLink")}
-        </a>
-      </p>
-
-      <h3 className="font-display mt-6 text-base font-semibold">{t(locale, "about.whoTitle")}</h3>
-      <p className="mt-1 text-sm leading-6 text-[var(--muted)]">{t(locale, "about.whoBody")}</p>
-      <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-        <a href={GITHUB} target="_blank" rel="noopener noreferrer" className={link}>
-          {t(locale, "about.sourceLink")}
-        </a>
-        <a href={`${GITHUB}/issues`} target="_blank" rel="noopener noreferrer" className={link}>
-          {t(locale, "about.issuesLink")}
-        </a>
-        <a href={`${GITHUB}/security/advisories/new`} target="_blank" rel="noopener noreferrer" className={link}>
-          {t(locale, "about.securityLink")}
-        </a>
-        <Link href="/privacy" className={link}>
-          {t(locale, "about.privacyLink")}
-        </Link>
-      </p>
+      <div className="bh-panel bh-article">
+        <section>
+          <h2>{t(locale, "about.promiseTitle")}</h2>
+          <ul className="mt-2 grid gap-2">
+            {promises.map((key) => (
+              <li key={key}>
+                {t(locale, key)}
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section>
+          <h2>{t(locale, "about.notTitle")}</h2>
+          <ul className="mt-2 grid gap-2">
+            {nots.map((key) => (
+              <li key={key}>
+                {t(locale, key)}
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section>
+          <h2>{t(locale, "about.costTitle")}</h2>
+          <p className="mt-2">{t(locale, "about.costBody")}</p>
+        </section>
+        <section>
+          <h2>{t(locale, "about.verifyTitle")}</h2>
+          <p className="mt-2">
+            {t(locale, "about.verifyBody")}{" "}
+            <a href={`${GITHUB}/blob/main/tools/extension/VERIFY.md`} target="_blank" rel="noopener noreferrer" className={link}>
+              {t(locale, "about.verifyLink")}
+            </a>
+          </p>
+        </section>
+        <section>
+          <h2>{t(locale, "about.whoTitle")}</h2>
+          <p className="mt-2">{t(locale, "about.whoBody")}</p>
+          <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            <a href={GITHUB} target="_blank" rel="noopener noreferrer" className={link}>
+              {t(locale, "about.sourceLink")}
+            </a>
+            <a href={`${GITHUB}/issues`} target="_blank" rel="noopener noreferrer" className={link}>
+              {t(locale, "about.issuesLink")}
+            </a>
+            <a href={`${GITHUB}/security/advisories/new`} target="_blank" rel="noopener noreferrer" className={link}>
+              {t(locale, "about.securityLink")}
+            </a>
+            <Link href="/privacy" className={link}>
+              {t(locale, "about.privacyLink")}
+            </Link>
+          </p>
+        </section>
+      </div>
     </section>
   );
 }

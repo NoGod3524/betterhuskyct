@@ -14,8 +14,8 @@ export function SubNav({ pathname, locale, badges = {} }: { pathname: string; lo
   // A page under a section that is not one of its tabs (a course's own page) has tabs of its own.
   if (!section || section.pages.length < 2 || !section.pages.some((page) => page.href === pathname)) return null;
   return (
-    <nav aria-label={t(locale, section.key)} className="-mx-1 mt-4 overflow-x-auto px-1 [scrollbar-width:none]">
-      <ul className="flex w-max gap-1 rounded-lg bg-[var(--subtle)] p-0.5 text-sm font-medium">
+    <nav aria-label={t(locale, section.key)} className="mt-4">
+      <ul className="bh-tabs">
         {section.pages.map(({ href, key }) => {
           const active = pathname === href;
           const badge = badges[href] ?? 0;
@@ -24,9 +24,7 @@ export function SubNav({ pathname, locale, badges = {} }: { pathname: string; lo
               <Link
                 href={href}
                 aria-current={active ? "page" : undefined}
-                className={`tap-link inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 transition ${
-                  active ? "bg-[var(--surface)] text-[var(--ink)] shadow-sm" : "text-[var(--muted)] hover:text-[var(--ink)]"
-                }`}
+                className="tap-link bh-tab"
               >
                 {t(locale, key)}
                 {badge > 0 ? (

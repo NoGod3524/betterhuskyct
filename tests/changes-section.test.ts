@@ -72,6 +72,7 @@ test("changes are grouped by local day, newest first, with course, detail and re
   ]);
   const view = await mount();
   assert.deepEqual([...view.container.querySelectorAll("h3")].map((node) => node.textContent), ["Homework new", "Homework middle", "Homework old"]);
+  assert.deepEqual([...view.container.querySelectorAll("h1")].map((node) => node.textContent), [t("en", "changes.title")]);
   assert.equal(view.container.querySelectorAll("h2").length, 2);
   assert.equal(view.unread(), 2);
   assert.ok(view.text().includes("MATH 1131Q"));
