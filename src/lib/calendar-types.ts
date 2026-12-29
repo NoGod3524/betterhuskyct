@@ -1,9 +1,11 @@
-/**
- * What a Blackboard entry actually is, read from its UID. Blackboard puts class
- * meetings and graded items in the same calendar, and nothing else in the
- * payload tells them apart.
- */
-export type TaskKind = "class" | "assignment";
+/** The feed supplies classes and assignments. A syllabus can also cancel a class. */
+export type TaskKind = "class" | "assignment" | "no-class";
+
+export const CUSTOM_EVENT_PREFIX = "custom-";
+
+export function isCustomEventId(id: string): boolean {
+  return id.startsWith(CUSTOM_EVENT_PREFIX);
+}
 
 export type CalendarTask = {
   id: string;
@@ -35,7 +37,7 @@ export type CalendarTask = {
  * at face value: an iCalendar event with no marker is a deadline.
  */
 export function isDeadline(task: CalendarTask): boolean {
-  return task.kind !== "class";
+  return task.kind !== "class" && task.kind !== "no-class";
 }
 
 /** Retain a stable source identity across deadline moves. Older calendar IDs can repeat by title. */

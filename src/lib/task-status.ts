@@ -15,7 +15,7 @@
  * A student can always reopen one (`reopened`), and a manual tick still counts.
  */
 import type { CalendarTask } from "./calendar-types.ts";
-import { isDeadline } from "./calendar-types.ts";
+import { isCustomEventId, isDeadline } from "./calendar-types.ts";
 import type { GradeItem, GradesSnapshot } from "./grades.ts";
 
 /** A row with a score out of some points. A 0/0 practice item does not count. */
@@ -119,7 +119,8 @@ export function autoDoneTasks(
 
   const allDone = (state: TitleState | undefined) => (state && state.done === state.rows ? state.reason : null);
   for (const task of tasks) {
-    if (!isDeadline(task)) continue;
+    // Local tasks have no gradebook identity, even when their title and course match.
+    if (!isDeadline(task) || isCustomEventId(task.id)) continue;
     const title = normalizeTitle(task.title);
     if (!title) continue;
     const code = codeOf(task);
@@ -213,6 +214,7 @@ export function saveSyncedDone(storage: Pick<Storage, "setItem" | "removeItem">,
 export function mergeDone(local: Map<string, DoneReason>, incoming: Iterable<[string, DoneReason]>): Map<string, DoneReason> {
   const out = new Map(local);
   for (const [id, reason] of incoming) {
+    if (isCustomEventId(id)) continue;
     const known = out.get(id);
     out.set(id, known ? stronger(known, reason) : reason);
   }
@@ -225,7 +227,7 @@ export function doneMapFrom(entries: Iterable<[string, unknown]>): Map<string, D
   let kept = 0;
   for (const [id, value] of entries) {
     const reason = parseDoneReason(value);
-    if (!id || id.length >= 500 || !reason) continue;
+    if (!id || id.length >= 500 || isCustomEventId(id) || !reason) continue;
     out.set(id, reason);
     if (++kept >= 5000) break;
   }

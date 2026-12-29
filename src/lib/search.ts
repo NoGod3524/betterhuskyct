@@ -1,10 +1,10 @@
 import type { Announcement } from "./announcements.ts";
-import type { CalendarTask } from "./calendar-types.ts";
+import { isDeadline, type CalendarTask } from "./calendar-types.ts";
 import type { GradesSnapshot } from "./grades.ts";
 import { courseKey, coursePath, type CourseTab } from "./course-key.ts";
 import type { MaterialsIndex } from "./materials.ts";
 
-export type SearchKind = "task" | "announcement" | "material" | "grade";
+export type SearchKind = "task" | "calendar" | "announcement" | "material" | "grade";
 
 export type SearchResult = {
   kind: SearchKind;
@@ -24,7 +24,7 @@ export type SearchSources = {
 };
 
 /** The order the groups are shown in. */
-export const SEARCH_KINDS: readonly SearchKind[] = ["task", "announcement", "material", "grade"];
+export const SEARCH_KINDS: readonly SearchKind[] = ["task", "calendar", "announcement", "material", "grade"];
 
 const words = (query: string) => query.toLowerCase().split(/\s+/).filter(Boolean);
 const hasAll = (text: string, tokens: string[]) => {
@@ -43,7 +43,11 @@ function hrefFor(code: string | null | undefined, tab: CourseTab, fallback: stri
 function candidates(sources: SearchSources): Candidate[] {
   const out: Candidate[] = [];
   for (const task of sources.tasks) {
-    out.push({ kind: "task", id: task.id, title: task.title, detail: task.course, href: "/tasks", extra: task.location ?? "" });
+    const due = isDeadline(task);
+    out.push({
+      kind: due ? "task" : "calendar", id: task.id, title: task.title, detail: task.course,
+      href: due ? "/tasks" : "/calendar", extra: task.location ?? "",
+    });
   }
   for (const item of sources.announcements) {
     out.push({

@@ -72,7 +72,7 @@ export type PlanState = {
 };
 
 /** Enough of a suggestion to tell whether a later find is the same thing. */
-export type OfferedItem = Pick<Suggestion, "kind" | "title" | "date" | "course">;
+export type OfferedItem = Pick<Suggestion, "kind" | "title" | "date" | "course" | "sourceCourseId">;
 
 const MAX_OFFERED = 1000;
 
@@ -96,7 +96,13 @@ function parseOffered(value: unknown): OfferedItem[] {
     if (!(PLAN_ITEM_KINDS as readonly unknown[]).includes(entry.kind)) return [];
     if (entry.date !== null && (typeof entry.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(entry.date))) return [];
     if (entry.course !== null && typeof entry.course !== "string") return [];
-    return [{ kind: entry.kind as PlanItem["kind"], title: entry.title, date: entry.date as string | null, course: entry.course as string | null }];
+    return [{
+      kind: entry.kind as PlanItem["kind"],
+      title: entry.title,
+      date: entry.date,
+      course: entry.course,
+      ...(typeof entry.sourceCourseId === "string" && /^_\d+_\d+$/.test(entry.sourceCourseId) ? { sourceCourseId: entry.sourceCourseId } : {}),
+    }];
   });
 }
 
@@ -183,7 +189,8 @@ export function parsePlanState(raw: string | null): PlanState {
     };
     // Lists made before duplicates were merged are merged on the way in.
     const pending = tidyPending(restored.pending);
-    const same = (a: OfferedItem, b: OfferedItem) => a.kind === b.kind && a.title === b.title && a.date === b.date && a.course === b.course;
+    const same = (a: OfferedItem, b: OfferedItem) =>
+      a.kind === b.kind && a.title === b.title && a.date === b.date && a.course === b.course && a.sourceCourseId === b.sourceCourseId;
     const missing = pending.map(brief).filter((item) => !restored.offered.some((other) => same(item, other)));
     return { ...restored, pending, offered: [...restored.offered, ...missing].slice(-MAX_OFFERED) };
   } catch {
@@ -191,9 +198,32 @@ export function parsePlanState(raw: string | null): PlanState {
   }
 }
 
+function storedPlanData(storage: Pick<Storage, "getItem">) {
+  return storage.getItem(PLAN_DATA_KEY) ?? storage.getItem(PLAN_STORAGE_KEY);
+}
+
+/** A calendar refresh only needs accepted days off, not summaries or a re-merged review queue. */
+export function legacyDaysOff(storage: Pick<Storage, "getItem">): Set<string> {
+  const ids = new Set<string>();
+  try {
+    const raw = storedPlanData(storage);
+    if (!raw) return ids;
+    const data: unknown = JSON.parse(raw);
+    if (!isRecord(data) || !isRecord(data.decided)) return ids;
+    for (const item of parseOffered(data.offered)) {
+      if (item.kind !== "no-class" || item.sourceCourseId) continue;
+      const id = suggestionId(item.course, item.title, item.date);
+      if (data.decided[id] === "added") ids.add(id);
+    }
+  } catch {
+    // A missing or unreadable plan must leave the calendar alone.
+  }
+  return ids;
+}
+
 export function restorePlanState(storage: Pick<Storage, "getItem">): PlanState {
   try {
-    const state = parsePlanState(storage.getItem(PLAN_DATA_KEY) ?? storage.getItem(PLAN_STORAGE_KEY));
+    const state = parsePlanState(storedPlanData(storage));
     // Read permission last. Legacy installations keep their choice without a migration write.
     const permission = parsePlanState(storage.getItem(PLAN_STORAGE_KEY));
     return { ...state, enabled: permission.enabled, enabledAt: permission.enabledAt ?? state.enabledAt };
@@ -248,12 +278,19 @@ function normalTitle(title: string): string {
   return title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
-/**
- * The same exam found in the syllabus and again in an announcement gets the
- * same id, so it is offered once. A moved exam has a new date, and a new id.
- */
-export function suggestionId(course: string | null, title: string, date: string | null): string {
-  return "ai-" + contentHash(`${(course ?? "").toLowerCase()}|${normalTitle(title)}|${date ?? ""}`);
+type CourseRef = Pick<Suggestion, "course" | "sourceCourseId">;
+
+/** A course code can be reused by another section or semester. Two missing codes prove nothing. */
+export function samePlanCourse(left: CourseRef, right: CourseRef): boolean {
+  if (left.sourceCourseId && right.sourceCourseId) return left.sourceCourseId === right.sourceCourseId;
+  const code = normalTitle(left.course?.normalize("NFKC") ?? "");
+  return !!code && code === normalTitle(right.course?.normalize("NFKC") ?? "");
+}
+
+/** Keep the old code-based ID for sources without a HuskyCT course ID. */
+export function suggestionId(course: string | null, title: string, date: string | null, sourceCourseId?: string): string {
+  const key = sourceCourseId ?? (course ?? "").toLowerCase();
+  return "ai-" + contentHash(`${key}|${normalTitle(title)}|${date ?? ""}`);
 }
 
 /** Words that say a day is off without saying which one: "No class", "Break", "Recess". */
@@ -268,8 +305,8 @@ function dayNumber(day: string): number {
   return Date.UTC(year, month - 1, date) / 86_400_000;
 }
 
-function brief(suggestion: Suggestion): OfferedItem {
-  return { kind: suggestion.kind, title: suggestion.title, date: suggestion.date, course: suggestion.course };
+function brief({ kind, title, date, course, sourceCourseId }: OfferedItem): OfferedItem {
+  return { kind, title, date, course, ...(sourceCourseId ? { sourceCourseId } : {}) };
 }
 
 /**
@@ -295,7 +332,7 @@ function datedElsewhere(undated: OfferedItem, dated: OfferedItem): boolean {
   return (
     undated.date === null &&
     dated.date !== null &&
-    (undated.course ?? "") === (dated.course ?? "") &&
+    samePlanCourse(undated, dated) &&
     similarTitles(undated.title, dated.title)
   );
 }
@@ -349,9 +386,18 @@ export function addFound(
   let changed = false;
   for (const item of items) {
     if (dayOffWithoutDay(item)) continue;
-    const id = suggestionId(meta.course, item.title, item.date);
+    const id = suggestionId(meta.course, item.title, item.date, meta.sourceCourseId);
     if (known.has(id)) continue;
-    const candidate: OfferedItem = { kind: item.kind, title: item.title, date: item.date, course: meta.course };
+    // A pending 3.4.0 row can identify its section even though its ID used the code alone.
+    // A legacy verdict has no such context, so keep the student's decision.
+    if (meta.sourceCourseId) {
+      const legacy = suggestionId(meta.course, item.title, item.date);
+      if (known.has(legacy)) {
+        const previous = pending.find((row) => row.id === legacy);
+        if (!previous?.sourceCourseId || previous.sourceCourseId === meta.sourceCourseId) continue;
+      }
+    }
+    const candidate = brief({ ...item, course: meta.course, sourceCourseId: meta.sourceCourseId });
     if (offered.some((other) => sameDayOff(candidate, other))) {
       // Another course's break too: the one waiting belongs to no single course.
       pending = pending.map((other) =>
@@ -388,10 +434,10 @@ export function supersede(state: PlanState, announcementIds: string[]): PlanStat
   if (pending.length === state.pending.length) return state;
   const removed = state.pending.filter((suggestion) => !pending.includes(suggestion));
   const matches = (suggestion: Suggestion, item: OfferedItem) =>
-    suggestion.id === suggestionId(item.course, item.title, item.date) ||
-    (suggestion.kind === item.kind && suggestion.title === item.title && suggestion.date === item.date && suggestion.course === item.course);
+    suggestion.id === suggestionId(item.course, item.title, item.date, item.sourceCourseId) ||
+    (suggestion.kind === item.kind && suggestion.title === item.title && suggestion.date === item.date && samePlanCourse(suggestion, item));
   const offered = state.offered.filter((item) =>
-    state.decided[suggestionId(item.course, item.title, item.date)] ||
+    state.decided[suggestionId(item.course, item.title, item.date, item.sourceCourseId)] ||
     pending.some((suggestion) => matches(suggestion, item)) ||
     !removed.some((suggestion) => matches(suggestion, item)),
   );
@@ -508,14 +554,21 @@ function words(title: string): Set<string> {
   return new Set(title.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word.length > 1));
 }
 
-/** Whether two titles name the same thing: one inside the other, or most of their words shared. */
+/** A shared subject or substring is too weak to preselect a dismissal (Quiz 1, 2, 10). */
 export function similarTitles(left: string, right: string): boolean {
-  const a = normalTitle(left);
-  const b = normalTitle(right);
-  if (!a || !b) return false;
-  if (a.includes(b) || b.includes(a)) return true;
-  const wordsA = words(left);
-  const wordsB = words(right);
-  const shared = [...wordsA].filter((word) => wordsB.has(word)).length;
-  return shared / Math.max(1, Math.min(wordsA.size, wordsB.size)) >= 0.6;
+  const name = (title: string) => title.normalize("NFKC")
+    .replace(/^\s*[A-Z]{2,6}[\s-]*\d{4}[A-Z]?\b(?=.+\w)/, "")
+    .replace(/\s*\b(?:is\s+)?due\s*$/i, "")
+    .replace(/\bhw(?=\s*#?\d|\b)/gi, "homework");
+  const a = name(left);
+  const b = name(right);
+  const numbers = (title: string) => title.match(/\p{N}+/gu)?.join(",") ?? "";
+  if (numbers(a) !== numbers(b)) return false;
+  const key = normalTitle(a);
+  if (!key) return false;
+  if (key === normalTitle(b)) return true;
+  // An undated "Final exam (cumulative)" can match "Final exam". Keep two
+  // explicitly different qualifiers such as "(A)" and "(B)" apart.
+  const withoutAside = (title: string) => normalTitle(title.replace(/\s*\([^()]*\)\s*$/, ""));
+  return key === withoutAside(b) || normalTitle(b) === withoutAside(a);
 }

@@ -14,6 +14,18 @@ HuskyCT Helper, the userscript in `tools/huskyct-helper`, keeps its own version
 by the same rules, from its 1.0.0 in BetterHuskyCT 1.9.0. Its entries here say
 which helper version they ship.
 
+## [3.4.1](https://github.com/NoGod3524/betterhuskyct/releases/tag/v3.4.1) — More accurate deadlines and reminders
+
+*Patch: five fixes for Today, To-do and the calendar. HuskyCT Helper stays at 2.4.0.*
+
+### Fixed
+
+- AI date review keeps different courses, sections and assignment numbers separate, even on the same day. Editing a suggested date updates the duplicate check.
+- A gradebook entry can no longer mark a personal to-do complete just because the titles match.
+- Open tabs pick up synced deadlines and announcements from other tabs and check again when they return to the foreground.
+- A day off added from a syllabus or announcement stays on the calendar without counting as homework, becoming overdue or triggering a deadline reminder.
+- Today counts only upcoming work in the next seven days. Overdue work still has its own count and list.
+
 ## [3.4.0](https://github.com/NoGod3524/betterhuskyct/releases/tag/v3.4.0) — Examples before the first sync
 
 *Minor: the Courses pages show examples before the first sync. HuskyCT Helper stays at 2.2.2.*

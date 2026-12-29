@@ -32,6 +32,10 @@ import { requestPlan } from "../src/lib/ai-plan-request.ts";
 import type { Announcement } from "../src/lib/announcements.ts";
 import { SummaryError } from "../src/lib/announcement-summary.ts";
 import type { CalendarTask } from "../src/lib/calendar-types.ts";
+import { buildCustomEvent, editCustomEvent, parseCustomEvent } from "../src/lib/custom-events.ts";
+import { deadlinesToRemind } from "../src/lib/ics.ts";
+import { reminderView } from "../src/lib/reminders.ts";
+import { buildTodo, completionOf } from "../src/lib/todo.ts";
 import type { PlanItem } from "../src/lib/plan-models.ts";
 
 const item = (overrides: Partial<PlanItem> = {}): PlanItem => ({
@@ -223,6 +227,47 @@ test("titles that name the same work match, and different work does not", () => 
   assert.ok(similarTitles("Midterm 1", "MATH 1070Q Midterm 1"));
   assert.ok(similarTitles("Lab report 3 due", "Lab Report 3"));
   assert.ok(!similarTitles("Lab report 3", "Quiz 3"));
+  assert.ok(!similarTitles("Quiz 1", "Quiz 2"));
+  assert.ok(!similarTitles("Quiz 1", "Quiz 10"));
+  assert.ok(!similarTitles("Homework 4.1", "Homework 4.2"));
+  assert.ok(!similarTitles("Lab 2 Part 1", "Lab 2 Part 2"));
+  assert.ok(!similarTitles("Quiz 1 (A)", "Quiz 1 (B)"));
+});
+
+test("a calendar match needs the same course, day and work, with section IDs taking precedence", () => {
+  const quiz = { ...suggestion({ title: "Quiz 1", kind: "quiz" }), sourceCourseId: "_1_1" };
+  const existing: CalendarTask = {
+    id: "q", title: quiz.title, course: "math-1070q", kind: "assignment",
+    allDay: true, dateKey: quiz.date, start: "2026-10-14T00:00:00Z", end: null, location: null,
+  };
+  const picked = (patch: Partial<CalendarTask>) =>
+    selectedByDefault(suggestionFlags(quiz, [{ ...existing, ...patch }], "2026-10-01"));
+  assert.equal(picked({}), false);
+  assert.equal(picked({ course: null, sourceCourseId: "_1_1" }), false);
+  assert.equal(picked({ sourceCourseId: "_2_1" }), true);
+  assert.equal(picked({ course: "CSE 2050" }), true);
+  assert.equal(picked({ course: null }), true);
+  assert.equal(picked({ title: "Quiz 2" }), true);
+  assert.equal(picked({ title: "MATH 1070Q Quiz 1" }), false);
+});
+
+test("two sections can offer the same quiz and deciding one does not dismiss the other", () => {
+  const quiz = item({ title: "Quiz 1", kind: "quiz" });
+  const first = addFound(EMPTY_PLAN_STATE, [quiz], { ...meta, sourceCourseId: "_1_1" });
+  const saved = decide(first, { [first.pending[0].id]: "dismissed" });
+  const next = addFound(parsePlanState(JSON.stringify(saved)), [quiz], { ...meta, sourceCourseId: "_2_1" });
+  assert.deepEqual(next.pending.map((row) => row.sourceCourseId), ["_2_1"]);
+  assert.notEqual(next.pending[0].id, first.pending[0].id);
+  assert.equal(addFound(next, [quiz], { ...meta, sourceCourseId: "_1_1" }), next);
+
+  // In 3.4.0 a pending row already carried its section, but its ID only used the course code.
+  const legacy = addFound(EMPTY_PLAN_STATE, [quiz], meta);
+  const restored = parsePlanState(JSON.stringify({
+    ...legacy, pending: [{ ...legacy.pending[0], sourceCourseId: "_1_1" }],
+  }));
+  assert.equal(addFound(restored, [quiz], { ...meta, sourceCourseId: "_1_1" }), restored);
+  const other = addFound(restored, [quiz], { ...meta, sourceCourseId: "_2_1" });
+  assert.deepEqual(other.pending.map((row) => row.sourceCourseId), ["_1_1", "_2_1"]);
 });
 
 test("a find already in the calendar on that day, or already past, is shown but not ticked", () => {
@@ -265,6 +310,23 @@ test("a dated find becomes an event on that day here: at its time, or all day wi
   const moved = suggestionToEvent(suggestion({ time: "18:30" }), "2026-10-16");
   assert.equal(moved.allDay, true, "the AI's time was kept on a day the student chose");
   assert.equal(new Date(moved.start).getDate(), 16);
+});
+
+test("an accepted day off stays on the calendar after editing and reloading, outside work and reminders", () => {
+  const off = suggestion({ kind: "no-class", title: "No class" });
+  const day = new Date(2026, 9, 14);
+  const event = buildCustomEvent(suggestionToEvent(off, "2026-10-14"));
+  const [edited] = editCustomEvent([event], event.id, { title: "Class cancelled" });
+  const restored = parseCustomEvent(JSON.parse(JSON.stringify(edited)));
+  assert.ok(restored);
+  assert.equal(restored.dateKey, "2026-10-14");
+  for (const rows of [[event], [restored]]) {
+    assert.equal(buildTodo(rows, new Set(), day).openCount, 0);
+    assert.equal(buildTodo(rows, new Set(), new Date(2026, 9, 15)).open.overdue.length, 0);
+    assert.equal(completionOf(rows, new Set(), (task) => task.course).overall.total, 0);
+    assert.deepEqual(deadlinesToRemind(rows, new Set(), day), []);
+    assert.deepEqual(reminderView(rows, rows, [], new Set(), new Set(), { version: 1, courses: {}, archived: {} }).rows, []);
+  }
 });
 
 test("an undated find becomes a to-do with no date that keeps where it came from", () => {

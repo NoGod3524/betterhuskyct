@@ -1,4 +1,5 @@
-import type { CalendarTask } from "./calendar-types.ts";
+import { legacyDaysOff } from "./ai-plan.ts";
+import { CUSTOM_EVENT_PREFIX as ID_PREFIX, isCustomEventId, type CalendarTask } from "./calendar-types.ts";
 import { localDay } from "./date-utils.ts";
 import { isRecord } from "./is-record.ts";
 
@@ -11,12 +12,9 @@ import { isRecord } from "./is-record.ts";
 export type CustomEvent = CalendarTask & { note: string | null };
 
 export const CUSTOM_EVENTS_STORAGE_KEY = "huskypilot.customEvents.v1";
-const ID_PREFIX = "custom-";
 export const MAX_CUSTOM_EVENTS = 500;
 
-export function isCustomEventId(id: string): boolean {
-  return id.startsWith(ID_PREFIX);
-}
+export { isCustomEventId };
 
 function isValidDateString(value: unknown): value is string {
   return typeof value === "string" && !Number.isNaN(Date.parse(value));
@@ -44,7 +42,7 @@ export function parseCustomEvent(value: unknown): CustomEvent | null {
     end: value.end as string | null,
     allDay: value.allDay,
     location: value.location as string | null,
-    kind: "assignment",
+    kind: value.kind === "no-class" ? "no-class" : "assignment",
     note: value.note as string | null,
   };
 }
@@ -55,10 +53,17 @@ export function restoreCustomEvents(storage: Storage): CustomEvent[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.slice(0, MAX_CUSTOM_EVENTS).flatMap((entry) => {
+    const events = parsed.slice(0, MAX_CUSTOM_EVENTS).flatMap((entry) => {
       const event = parseCustomEvent(entry);
       return event ? [event] : [];
     });
+    // Older versions saved every accepted date as an assignment. Recover a day off only
+    // when the original suggestion and the student's acceptance still identify this event.
+    if (events.some((event) => event.kind === "assignment" && event.id.startsWith(ID_PREFIX + "ai-"))) {
+      const daysOff = legacyDaysOff(storage);
+      for (const event of events) if (daysOff.has(event.id.slice(ID_PREFIX.length))) event.kind = "no-class";
+    }
+    return events;
   } catch {
     return [];
   }
@@ -73,6 +78,7 @@ export function createCustomEventId(): string {
 }
 
 export type CustomEventInput = {
+  kind?: "assignment" | "no-class";
   sourceCourseId?: string;
   /** Stable identity for an automated addition that may be retried. */
   id?: string;
@@ -106,7 +112,7 @@ export function buildCustomEvent(input: CustomEventInput): CustomEvent {
     end: input.end,
     allDay: input.allDay,
     location: input.location,
-    kind: "assignment",
+    kind: input.kind ?? "assignment",
     note: input.note,
   };
 }

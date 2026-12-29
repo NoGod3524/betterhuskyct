@@ -20,6 +20,7 @@ const { createElement, act, Fragment } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { CalendarProvider, useCalendar } = await import("../src/components/calendar-provider.tsx");
 const { TodoSection } = await import("../src/components/todo-section.tsx");
+const { TodaySection } = await import("../src/components/today-section.tsx");
 
 type Calendar = ReturnType<typeof useCalendar>;
 const { window } = dom;
@@ -74,7 +75,7 @@ const GRADES: GradesSnapshot = {
   ],
 };
 
-async function mountTodo(options: { grades?: GradesSnapshot | null; extra?: Event[]; colors?: Record<string, string> } = {}) {
+async function mountTodo(options: { grades?: GradesSnapshot | null; extra?: Event[]; colors?: Record<string, string>; today?: boolean } = {}) {
   if (options.grades) await (await openGradesStore()).put(options.grades);
 
   const incoming = (
@@ -98,7 +99,7 @@ async function mountTodo(options: { grades?: GradesSnapshot | null; extra?: Even
     root.render(
       createElement(CalendarProvider, {
         initialNow: new Date().toISOString(),
-        children: createElement(Fragment, null, createElement(Probe), createElement(TodoSection)),
+        children: createElement(Fragment, null, createElement(Probe), createElement(options.today ? TodaySection : TodoSection)),
       }),
     );
   });
@@ -129,6 +130,22 @@ async function settle(ms = 30) {
 
 /** The part of the page before "Done (n)", which is where the open work is. */
 const openPart = (text: string) => text.split(t("en", "todo.done", { count: 2 }))[0];
+
+test("Today keeps overdue work visible without counting it in the next seven days", async () => {
+  const view = await mountTodo({ today: true, grades: GRADES, extra: [
+    { id: "later", title: "Next month", course: "MATH 1070Q", start: inDays(12) },
+  ] });
+  try {
+    for (const locale of ["en", "zh-CN"] as const) {
+      await act(async () => view.calendar.changeLocale(locale));
+      assert.ok(view.text().includes(t(locale, "today.summary", { today: 0, overdue: 1, week: 2 })));
+    }
+    for (const title of ["Essay draft", "Section 4.3 Homework"]) await view.click(view.checkbox(title));
+    assert.ok(view.text().includes(t("zh-CN", "today.summary", { today: 0, overdue: 1, week: 0 })));
+    assert.ok(view.checkbox("Reading response"));
+    assert.ok(!view.text().includes(t("zh-CN", "today.nothingDue")));
+  } finally { await view.unmount(); }
+});
 
 test("cards show saved notes and hide overdue work without counting it as done, even after another sync", async () => {
   const view = await mountTodo({ grades: GRADES });

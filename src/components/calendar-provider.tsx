@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -39,7 +40,7 @@ import {
 } from "@/lib/subscriptions";
 import { watchClock } from "@/lib/clock";
 import { downloadFile } from "@/lib/download";
-import { writeStorageBatch, type StorageWriter } from "@/lib/storage-batch";
+import { browserStorage, writeStorageBatch, type StorageWriter } from "@/lib/storage-batch";
 import { CHANGES_CHANGED, CHANGES_KEY, mergeChangeStores, parseChanges, saveChanges, withChangesLock, type ChangesStore } from "@/lib/changes";
 import { historyForSource } from "@/lib/background-sync";
 import { recordSyncChanges } from "@/lib/change-producers";
@@ -96,7 +97,7 @@ import {
 import { dueSoonTasks } from "@/lib/reminders";
 import { CSV_BOM, exportFileName, tasksToCsv } from "@/lib/export";
 import { deadlinesToRemind, icsFileName, tasksToIcs } from "@/lib/ics";
-import { courseColor, mergeCourseColors, restoreCourseColors, saveCourseColors, type CourseColors } from "@/lib/course-colors";
+import { COURSE_COLORS_KEY, courseColor, mergeCourseColors, restoreCourseColors, saveCourseColors, type CourseColors } from "@/lib/course-colors";
 import { helperMessage } from "@/lib/helper-bridge";
 import {
   DEFAULT_LOCALE,
@@ -326,8 +327,33 @@ export function CalendarProvider({
   const dueSoon = useMemo(() => dueSoonTasks(tasks.filter((task) => !doneIds.has(task.id)), now), [tasks, doneIds, now]);
   useReminders(calendarReady, originals, savedEvents, doneIds, status.reopened, terms);
 
-  // Declared after the hooks above, whose own restores therefore run first: by the time this
-  // marks the calendar ready, everything this browser remembers is on screen.
+  // A helper delivery goes to just one tab. Read the committed values, never an event's
+  // potentially older newValue, and filter ticks against the new feed in the same render.
+  const readCalendar = useEffectEvent((key: string | null, language = locale) => {
+    const all = key === null || key === SUBSCRIPTIONS_STORAGE_KEY || key === SYNC_STATUS_KEY;
+    try {
+      const storage = window.localStorage;
+      if (all) {
+        const { subscriptions: feeds, recoveredFromCorruptData } = restoreSubscriptions(storage);
+        const imported = feeds.length > 0;
+        subscriptionsRef.current = feeds;
+        setSubscriptions(feeds);
+        setDemoMode(!imported);
+        setRestoredFromStorage(imported);
+        setCompletedIds(restoreTicks(imported ? "imported" : "demo", imported ? feeds : null));
+        setSyncedDone(restoreSyncedDone(storage));
+        setReopened(restoreReopened(storage));
+        if (recoveredFromCorruptData) setNotice(t(language, "notices.corruptDataCleared"));
+      }
+      if (all || key === ANNOUNCEMENTS_STORAGE_KEY) setAnnouncements(restoreAnnouncements(storage).announcements);
+      if (all || key === COURSES_STORAGE_KEY) setCourseBook(restoreCourseBook(storage));
+      if (all || key === COURSE_COLORS_KEY) setCourseColors(restoreCourseColors(storage));
+      edits.readEdits(storage, all ? null : key);
+    } catch {
+      setError(t(language, "errors.restoreFailed"));
+    }
+  });
+
   useEffect(() => {
     let alive = true;
     const timer = window.setTimeout(() => {
@@ -339,46 +365,37 @@ export function CalendarProvider({
       }
       // The saved language's strings first, so the calendar is never shown in the wrong one.
       void loadLocale(saved).then(() => {
-        if (alive) restore(saved);
+        if (!alive) return;
+        setNow(new Date());
+        setLocale(saved);
+        readCalendar(null, saved);
+        setCalendarReady(true);
       });
     }, 0);
-
-    function restore(restoredLocale: Locale) {
-      setNow(new Date());
-      try {
-        setLocale(restoredLocale);
-        const restored = restoreSubscriptions(window.localStorage);
-        subscriptionsRef.current = restored.subscriptions;
-        setSubscriptions(restored.subscriptions);
-        setDemoMode(restored.subscriptions.length === 0);
-
-        if (restored.subscriptions.length > 0) {
-          setRestoredFromStorage(true);
-          setCompletedIds(restoreTicks("imported", restored.subscriptions));
-        } else {
-          if (restored.recoveredFromCorruptData) {
-            setNotice(t(restoredLocale, "notices.corruptDataCleared"));
-          }
-          setCompletedIds(restoreTicks("demo", null));
-        }
-
-        setAnnouncements(restoreAnnouncements(window.localStorage).announcements);
-        setCourseColors(restoreCourseColors(window.localStorage));
-      } catch {
-        setError(t(restoredLocale, "errors.restoreFailed"));
-      } finally {
-        setCalendarReady(true);
-      }
-    }
 
     return () => {
       alive = false;
       window.clearTimeout(timer);
     };
-    // Restore-on-mount must run exactly once; the setter it is handed is a state setter, which
-    // never changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!calendarReady) return;
+    const changed = (event: StorageEvent) => {
+      if (!event.storageArea || event.storageArea === browserStorage()) readCalendar(event.key);
+    };
+    // A suspended tab may have missed storage events while a sync was delivered.
+    const resume = () => readCalendar(null);
+    const visible = () => { if (document.visibilityState === "visible") resume(); };
+    window.addEventListener("storage", changed);
+    window.addEventListener("focus", resume);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      window.removeEventListener("storage", changed);
+      window.removeEventListener("focus", resume);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [calendarReady]);
 
   // Keeps `now` moving while the app is open; see `watchClock` for why. The
   // returned cleanup is the effect's, so an unmounted provider stops ticking.

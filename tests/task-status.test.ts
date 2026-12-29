@@ -124,6 +124,15 @@ test("the same title in another course does not make a task done", () => {
   assert.deepEqual([...done.keys()], ["m"]);
 });
 
+test("only imported work can be finished by a matching grade, even with an exact course ID", () => {
+  const grades = snapshot(course("_1_1", "MATH 1070Q", [graded("_9_1", "Quiz 1")]));
+  const sameCourse = { course: "MATH 1070Q", sourceCourseId: "_1_1" };
+  const tasks = [task("custom-personal", "Quiz 1"), task("custom-course", "Quiz 1", sameCourse), task("imported", "Quiz 1", sameCourse)];
+  const done = autoDoneTasks(tasks, grades, codeOf);
+  assert.deepEqual([...done], [["imported", "graded"]]);
+  assert.equal(doneLabels(new Set(["custom-personal"]), done, new Set()).get("custom-personal"), "ticked");
+});
+
 test("two rows with one title, only one of them in: not done, because it is not clear which this is", () => {
   const grades = snapshot(course("_1_1", "STAT 1000Q", [submitted("_1_1", "Quiz"), row("_2_1", "Quiz")]));
 

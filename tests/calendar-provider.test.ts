@@ -9,7 +9,8 @@ import { CHANGES_KEY, parseChanges, type ChangeEntry } from "../src/lib/changes.
 import { VERSIONS_KEY } from "../src/lib/announcement-versions.ts";
 import { MAX_CUSTOM_EVENTS, buildCustomEvent, saveCustomEvents } from "../src/lib/custom-events.ts";
 import { EVENT_OVERLAY_STORAGE_KEY, restoreEventOverlay, saveEventOverlay } from "../src/lib/event-overlay.ts";
-import { SUBSCRIPTIONS_STORAGE_KEY, type Subscription } from "../src/lib/subscriptions.ts";
+import { saveSubscriptions, SUBSCRIPTIONS_STORAGE_KEY, type Subscription } from "../src/lib/subscriptions.ts";
+import { recordReadReport, SYNC_STATUS_KEY } from "../src/lib/sync-status.ts";
 import { buildSyncPayload, serialiseSyncPayload } from "../src/lib/sync.ts";
 import { TERMS_KEY } from "../src/lib/terms.ts";
 import { TASKS_PROTOCOL } from "../src/lib/tasks-sync.ts";
@@ -676,6 +677,48 @@ function storeTicks(key: string, ids: string[]) {
   window.localStorage.setItem(key, JSON.stringify({ version: 1, completedIds: ids }));
 }
 
+test("a sync in another tab replaces the demo, then updates the open calendar and announcements together", async () => {
+  const app = await mount();
+  try {
+    assert.equal(app.calendar.isImported, false);
+    const { feed, announcements } = seedClearableHistory();
+    await storageChanged(SUBSCRIPTIONS_STORAGE_KEY);
+    assert.equal(app.calendar.isImported, true);
+    assert.deepEqual(app.calendar.tasks, feed.events);
+    assert.equal(app.calendar.announcements.length, announcements.length);
+    assert.ok(app.calendar.doneIds.has(feed.events[0].id));
+    const earlier = { ...feed.events[0], id: "earlier", start: "2026-09-17T11:00:00.000Z" };
+    saveSubscriptions(window.localStorage, [{ ...feed, events: [earlier] }]);
+    window.localStorage.removeItem(ANNOUNCEMENTS_STORAGE_KEY);
+    recordReadReport(window.localStorage, { dueDates: true, todo: true, courses: [] }, new Date());
+    await storageChanged(SYNC_STATUS_KEY);
+    assert.deepEqual(app.calendar.tasks, [earlier]);
+    assert.deepEqual(app.calendar.announcements, []);
+    assert.equal(app.calendar.doneIds.size, 0);
+    await act(async () => app.calendar.toggleTaskCompletion(earlier.id));
+    assert.ok(app.calendar.doneIds.has(earlier.id), "the tick was filtered against the previous feed");
+    window.localStorage.clear();
+    await storageChanged(null);
+    assert.equal(app.calendar.isImported, false);
+    assert.equal(app.calendar.doneIds.size, 0);
+  } finally { await app.unmount(); }
+});
+
+test("a suspended tab catches up on focus even when its storage events were missed", async () => {
+  saveSubscriptions(window.localStorage, [savedFeed()]);
+  const app = await mount();
+  try {
+    const { feed, announcements } = seedClearableHistory();
+    await act(async () => { window.dispatchEvent(new window.Event("focus")); });
+    assert.deepEqual(app.calendar.tasks, feed.events);
+    assert.equal(app.calendar.announcements.length, announcements.length);
+    assert.ok(app.calendar.doneIds.has(feed.events[0].id));
+    window.localStorage.removeItem(ANNOUNCEMENTS_STORAGE_KEY);
+    await storageChanged(ANNOUNCEMENTS_STORAGE_KEY);
+    assert.deepEqual(app.calendar.announcements, []);
+  } finally { await app.unmount(); }
+});
+
 test("ticking in a stale tab preserves the tick another tab moved to a new deadline", async () => {
   const essay = savedFeed().events[0];
   const start = "2026-09-20T23:59:00.000Z";
@@ -690,6 +733,8 @@ test("ticking in a stale tab preserves the tick another tab moved to a new deadl
   storeTicks(COMPLETION_STORAGE_KEY_IMPORTED, [moved.id]);
   await storageChanged(SUBSCRIPTIONS_STORAGE_KEY);
   await storageChanged(COMPLETION_STORAGE_KEY_IMPORTED);
+  assert.deepEqual(app.calendar.tasks, [moved, quiz]);
+  assert.ok(app.calendar.doneIds.has(moved.id));
   await act(async () => app.calendar.toggleTaskCompletion(quiz.id));
   assert.deepEqual(new Set(JSON.parse(window.localStorage.getItem(COMPLETION_STORAGE_KEY_IMPORTED)!).completedIds), new Set([moved.id, quiz.id]));
   await app.unmount();

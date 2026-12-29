@@ -44,6 +44,11 @@ test("an empty query finds nothing", () => {
   assert.deepEqual(searchAll("   ", sources), []);
 });
 
+test("a day off opens the calendar and is never listed under tasks", () => {
+  const off: CalendarTask = { ...task("day-off", "No class Friday"), kind: "no-class" };
+  assert.deepEqual(searchAll("Friday", { ...sources, tasks: [off], announcements: [] }).map((r) => [r.kind, r.href]), [["calendar", "/calendar"]]);
+});
+
 test("every word has to match, in any order, ignoring case", () => {
   assert.deepEqual(searchAll("SET problem", sources).map((r) => r.id), ["t1", "a1"]);
   assert.deepEqual(searchAll("essay quiz", sources), []);

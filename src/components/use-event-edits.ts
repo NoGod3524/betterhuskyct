@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import {
   buildCustomEvent,
@@ -29,7 +29,7 @@ import {
   type EventOverlay,
 } from "@/lib/event-overlay";
 import { t, type Locale } from "@/lib/i18n";
-import { dismissNotice, restoreMoveLog, saveMoveLog, type MoveLog } from "@/lib/moved-deadlines";
+import { dismissNotice, MOVES_STORAGE_KEY, restoreMoveLog, saveMoveLog, type MoveLog } from "@/lib/moved-deadlines";
 import { writeStorageBatch, type StorageWriter } from "@/lib/storage-batch";
 
 /**
@@ -46,28 +46,12 @@ export function useEventEdits(
   const [customEvents, setCustomEvents] = useState<CustomCalendarEvent[]>([]);
   const [moveLog, setMoveLog] = useState<MoveLog>({});
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      try {
-        setEventOverlay(restoreEventOverlay(window.localStorage));
-        setMoveLog(restoreMoveLog(window.localStorage));
-        setCustomEvents(restoreCustomEvents(window.localStorage));
-      } catch {
-        // Blocked storage: nothing edited, and the provider says storage failed.
-      }
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, []);
-
-  useEffect(() => {
-    function readEdits(event: StorageEvent) {
-      if (event.storageArea && event.storageArea !== window.localStorage) return;
-      if (event.key === null || event.key === EVENT_OVERLAY_STORAGE_KEY) setEventOverlay(restoreEventOverlay(window.localStorage));
-      if (event.key === null || event.key === CUSTOM_EVENTS_STORAGE_KEY) setCustomEvents(restoreCustomEvents(window.localStorage));
-    }
-    window.addEventListener("storage", readEdits);
-    return () => window.removeEventListener("storage", readEdits);
-  }, []);
+  /** Restore alongside the feed, including corrections re-keyed by a deadline move. */
+  function readEdits(storage: Storage, key: string | null) {
+    if (key === null || key === EVENT_OVERLAY_STORAGE_KEY) setEventOverlay(restoreEventOverlay(storage));
+    if (key === null || key === MOVES_STORAGE_KEY) setMoveLog(restoreMoveLog(storage));
+    if (key === null || key === CUSTOM_EVENTS_STORAGE_KEY) setCustomEvents(restoreCustomEvents(storage));
+  }
 
   function commitOverlay(next: EventOverlay, saveRelated?: (staged: StorageWriter) => void) {
     if (!save(() => writeStorageBatch(window.localStorage, (staged) => {
@@ -142,6 +126,7 @@ export function useEventEdits(
   }
 
   return {
+    readEdits,
     eventOverlay,
     setEventOverlay,
     customEvents,
